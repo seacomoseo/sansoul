@@ -52,3 +52,31 @@ test('legacy noindex token keeps the rest of the link block and locks the link l
   assert.match(legacy, /^<button[^>]*class="btn light"/)
   assert.doesNotMatch(html, /noindex|href="https:\/\/example\.com\/a"/)
 })
+
+test('legacy hyphenated square blocks keep their button style and lock', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sansoul-link-hyphen-'))
+  t.after(() => fs.rm(root, { recursive: true, force: true }))
+  await fs.mkdir(path.join(root, 'layouts/partials/func'), { recursive: true })
+  await fs.mkdir(path.join(root, 'layouts/_default/_markup'), { recursive: true })
+  for (const name of ['func/link-icons', 'func/attrs', 'func/is-mail', 'func/ga4-event', 'link']) {
+    await fs.copyFile(path.join(engine, `layouts/partials/${name}.html`), path.join(root, `layouts/partials/${name}.html`))
+  }
+  await fs.copyFile(path.join(engine, 'layouts/_default/_markup/render-link.html'), path.join(root, 'layouts/_default/_markup/render-link.html'))
+  await fs.writeFile(path.join(root, 'layouts/partials/icon.html'), '<i class="icon {{ .class }}" data-icon="{{ .icon | default .def }}"></i>')
+  const md = [
+    '[[::play_arrow:: Play]](#video "[dark-dot]")',
+    '[[Social]](https://example.com/s "[nofollow light-dot-sm]")',
+    '[::map::](https://example.com/m)'
+  ].join(' ')
+  await fs.writeFile(path.join(root, 'layouts/index.html'), `{{ site.Home.RenderString ${JSON.stringify(md)} }}`)
+  await fs.writeFile(path.join(root, 'hugo.yml'), 'baseURL: https://fixture.example/\ndisableKinds: [taxonomy, term, RSS, sitemap]\n')
+  const result = spawnSync('hugo', ['--source', root], { encoding: 'utf8' })
+  assert.equal(result.status, 0, result.stdout + result.stderr)
+  const html = await fs.readFile(path.join(root, 'public/index.html'), 'utf8')
+  assert.doesNotMatch(html, /\[|dark-dot|light-dot-sm|nofollow/)
+  const play = html.match(/<a[^>]*href="#video"[^>]*>/)[0]
+  assert.match(play, /class="btn[^"]*btn--dot[^"]*dark/)
+  const social = html.match(/<button[^>]*>(?:<i[^>]*><\/i>)?(?:<b[^>]*>)?Social/)[0]
+  assert.match(social, /class="btn[^"]*btn--dot[^"]*btn--sm[^"]*light|class="btn[^"]*light[^"]*"/)
+  assert.match(html, /<a[^>]*href="https:\/\/example\.com\/m"[^>]*><i class="icon " data-icon="map"><\/i><\/a>/, 'icon-only link has no side class')
+})

@@ -305,6 +305,63 @@
   }
 }
 
+// Native date and time pickers. WebKit on iOS centres the value, collapses the empty
+// field and paints its own box: align them with the other inputs everywhere. While
+// empty and unfocused the native mask (dd/mm/yyyy, --:--) is hidden and .form__ph
+// stands in for the placeholder, so the field reads like its text siblings.
+.form__input:is([type="date"], [type="time"]) {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  min-width: 0;
+  text-align: start;
+  line-height: normal;
+  &::-webkit-date-and-time-value {
+    text-align: start;
+    margin: 0;
+    min-height: 1.2em;
+  }
+  &::-webkit-datetime-edit {
+    padding: 0;
+  }
+  &::-webkit-calendar-picker-indicator {
+    opacity: .5;
+    cursor: pointer;
+  }
+  &[data-empty]:not(:focus) {
+    color: transparent;
+    &::-webkit-datetime-edit {
+      color: transparent;
+    }
+  }
+}
+// In flow right after its input and pulled up over it, so a label above never shifts it.
+.form__ph {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 2.5em;
+  margin-top: -2.5em;
+  padding-inline: 1em 2.5em;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--text);
+  opacity: .5;
+  pointer-events: none;
+  z-index: 1;
+  :is(input:not([data-empty]), input:focus) ~ & {
+    display: none;
+  }
+  .form__item:has(> .form__icon) > & {
+    padding-left: 2.625em;
+  }
+  .form--labels-out &,
+  .form--labels-both .form__item--floating > & {
+    display: none;
+  }
+}
+
 .form--labels-out {
   :is(input, textarea):not(.aux)::placeholder,
   select:has(option:checked[value=""]) {
@@ -614,7 +671,7 @@ legend, .form__label {
     :is(input, textarea)::placeholder { color: transparent; }
     select:has(option:checked[value=""]) { color: transparent; }
     &:focus-within,
-    &:has(> :is(input, textarea):not(:placeholder-shown)),
+    &:has(> :is(input, textarea):not(:placeholder-shown, [data-empty])),
     &:has(select[name] option:checked:not([value=""])),
     &:has(:is(input, textarea):autofill),
     &:has(:is(input, textarea):-webkit-autofill) {

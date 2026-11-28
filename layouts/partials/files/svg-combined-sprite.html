@@ -55,7 +55,8 @@ Side effects: Publishes one content-fingerprinted SVG resource.
   Browsers size a fragment-addressed <img> from defaults rather than the view, so each
   view letterboxes its image (meet) instead of inheriting the root's stretch. Images sit
   on a diagonal past the dividers: every image owns its x and y bands, so a letterbox in
-  either direction reveals only empty space, never a neighbour.
+  either direction reveals only empty space, never a neighbour. Cover images (backgrounds,
+  fixed ratios) use the "-cover" twin view, which slices: it crops and never reveals.
 */ -}}
 {{- $image_content := slice -}}
 {{- $views := slice -}}
@@ -69,6 +70,7 @@ Side effects: Publishes one content-fingerprinted SVG resource.
   {{- $view_box := printf "0 0 %v %v" $width $height -}}
   {{- $image_content = $image_content | append (printf `<svg x="%v" y="%v" width="%v" height="%v" viewBox="%s"><use href="#%s" width="100%%" height="100%%"/></svg>` $image_x $image_y $width $height $view_box $item.id) -}}
   {{- $views = $views | append (printf `<view id="%s" viewBox="%v %v %v %v" preserveAspectRatio="xMidYMid meet"/>` $item.view_id $image_x $image_y $width $height) -}}
+  {{- $views = $views | append (printf `<view id="%s-cover" viewBox="%v %v %v %v" preserveAspectRatio="xMidYMid slice"/>` $item.view_id $image_x $image_y $width $height) -}}
   {{- $image_x = add $image_x $width -}}
   {{- $image_y = add $image_y $height -}}
 {{- end -}}

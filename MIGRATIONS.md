@@ -42,6 +42,31 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.31.0 — 2026-11-28 — Fecha y hora nativas y detalles del visto bueno
+
+**Impacto:**
+
+- Los campos `type: date` y `type: time` de los formularios son ya `<input type="date|time">` nativos: selector de
+  calendario o rueda de hora del sistema (también en iPhone), validación y teclado propios, y un clic en cualquier punto
+  del campo abre el selector. Mientras están vacíos se ve su placeholder (o la etiqueta flotante en reposo) igual que en
+  los campos de texto; en iOS ya no se centran, no encogen ni pintan su propia caja. El valor que llega es ISO
+  (`2026-12-24`, `17:30`).
+- Los enlaces con un icono y sin texto (p. ej. el del mapa del sitio del pie) ya no llevan `icon--left`/`icon--right`.
+- Los bloques antiguos del título de un enlace con guiones (`"[dark-dot]"`, `"[nofollow light-dot-sm]"`) vuelven a
+  leerse como botón (color, `dot`, `sm`) y `nofollow`; antes salían como texto `[dark-dot]` dentro del botón.
+- La atribución de los mapas queda en «Leaflet | © OpenStreetMap», sin «contributors».
+- Las imágenes SVG del sprite combinado que se recortan («cover»: fondos, proporción fija o disco) usan una vista gemela
+  `-cover` con `slice`, así que vuelven a cubrir su caja; los logos siguen con `meet` (14.29.1) sin deformarse.
+- Las comillas de apertura de `.quotes` vuelven a girarse (`display: inline-block`).
+
+**Acciones obligatorias:** ninguna.
+
+**Opcional:** los proyectos que pusieron `type: text` en campos de fecha u hora para evitar el aspecto anterior en
+iPhone pueden volver a `type: date` o `type: time`.
+
+**Validación:** en iPhone y en escritorio, un campo de fecha vacío muestra su placeholder o etiqueta como los demás,
+abre el calendario al tocarlo y deja el valor alineado a la izquierda con la misma altura que el resto.
+
 ## 14.30.1 — 2026-11-28 — Ayuda del campo de medidas
 
 **Impacto:** la ayuda de «Medidas de la caja» de 14.30.0 rompía el YAML del CMS y el build. Corregida.

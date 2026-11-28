@@ -1,15 +1,16 @@
 {{- /* Link metadata is a recognized token block at the end of the title.
-Legacy square blocks, nofollow and noindex (both read as lock) remain readable; CMS writes braces and lock. */ -}}
+Legacy square blocks (also with hyphens: [dark-dot], [nofollow light-dot-sm]), nofollow and noindex
+(both read as lock) remain readable; CMS writes braces and lock. */ -}}
 {{- $label  := .Text -}}
 {{- $anchor := .Title -}}
 {{- $title  := "" -}}
 {{- $meta   := slice -}}
 {{- $token := `(main|alt|cta|light|dark|turn|such|whatsapp|dot|sm|swap|lock|nofollow|noindex|sublock|blank|ga4(:[A-Za-z][A-Za-z0-9_]{0,39}(,[A-Za-z][A-Za-z0-9_]{0,39})*)?)` -}}
-{{- $pattern := printf `\s*(\{\s*%s(\s+%s)*\s*\}|\[\s*%s(\s+%s)*\s*\])$` $token $token $token $token -}}
+{{- $pattern := printf `\s*(\{\s*%s(\s+%s)*\s*\}|\[\s*%s([\s-]+%s)*\s*\])$` $token $token $token $token -}}
 {{- with findRE $pattern .Title 1 -}}
   {{- $block := index . 0 -}}
   {{- $anchor = strings.TrimSpace (strings.TrimSuffix $block $.Title) -}}
-  {{- $meta = findRE `\S+` (replaceRE `[\[\]{}]` "" $block) -}}
+  {{- $meta = findRE `[^\s-]+` (replaceRE `[\[\]{}]` "" $block) -}}
 {{- end -}}
 
 {{- /*  button  */ -}}

@@ -51,4 +51,6 @@ Production continues to use svg-plan and its shared sprites. */}}
 {{- range $token, $reference := $references -}}
   {{- $html = replace $html $token $reference -}}
 {{- end -}}
+{{- $html = replaceRE `(#sansoul-image-view-[A-Za-z0-9_-]+)__SANSOUL_SVG_COVER__` "${1}-cover" $html -}}
+{{- $html = replace $html "__SANSOUL_SVG_COVER__" "" -}}
 {{- $html | safeHTML -}}

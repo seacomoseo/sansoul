@@ -316,13 +316,15 @@
 
 {{- /*  HTML  */}}
 {{- print "<" $tag $attrs ">" | safeHTML -}}
+  {{- /* An icon alone sits beside no text: no side class, so no side spacing. */ -}}
+  {{- $bare := not (trim (string $label) " \t\n\r") -}}
   {{- $il := .il -}}
   {{- if eq $il nil -}}{{- $il = .icon -}}{{- end -}}
   {{- if and (or $il .def) (not (in (slice "hide" "none") $il)) -}}
-    {{- partial "icon" (dict "icon" $il "def" .def "class" "icon--left") -}}
+    {{- partial "icon" (dict "icon" $il "def" .def "class" (cond $bare "" "icon--left")) -}}
   {{- end -}}
   {{- $label -}}
   {{- if and .ir (not (in (slice "hide" "none") .ir)) -}}
-    {{- partial "icon" (dict "icon" .ir "class" "icon--right") -}}
+    {{- partial "icon" (dict "icon" .ir "class" (cond $bare "" "icon--right")) -}}
   {{- end -}}
 {{- print "</" $tag ">" | safeHTML -}}

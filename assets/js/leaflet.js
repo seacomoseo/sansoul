@@ -76,7 +76,7 @@ export function tile (map, defaultNameLayer = 'streets') {
   // dark mode: .leaflet-tile-pane { filter: brightness(0.6) invert(1) contrast(3) hue-rotate(200deg) saturate(0.3) brightness(0.7); }
   const baseMaps = {}
   const layers = [
-    { name: 'streets', title: mapStreets, url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', options: { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' } },
+    { name: 'streets', title: mapStreets, url: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png', options: { maxZoom: 19, attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' } },
     { name: 'terrain', title: mapTerrain, url: `https://{s}.google.com/vt/lyrs=p&hl=${lang}&x={x}&y={y}&z={z}`, options: { maxZoom: 20, subdomains: ['mt0', 'mt1', 'mt2', 'mt3'] } },
     { name: 'satellite', title: mapSatellite, url: `https://{s}.google.com/vt/lyrs=s&hl=${lang}&x={x}&y={y}&z={z}`, options: { maxZoom: 20, subdomains: ['mt0', 'mt1', 'mt2', 'mt3'] } },
     { name: 'hybrid', title: mapHybrid, url: `https://{s}.google.com/vt/lyrs=s,h&hl=${lang}&x={x}&y={y}&z={z}`, options: { maxZoom: 20, subdomains: ['mt0', 'mt1', 'mt2', 'mt3'] } }
