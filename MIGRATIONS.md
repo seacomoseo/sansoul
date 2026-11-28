@@ -42,6 +42,16 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.31.1 — 2026-11-28 — Histórico de formularios con filas sin fecha
+
+**Impacto:** `sh do new --only forms-history` abortaba con `bad_timestamp:` si una fila de la hoja antigua no tenía
+`Timestamp` (edición a mano). Ahora la fila se importa con la hora de la fila anterior (o de la siguiente si es la
+primera) y lleva `timestamp:estimated` en sus motivos.
+
+**Acciones obligatorias:** ninguna. Repetir el paso `forms-history` en los proyectos donde falló.
+
+**Validación:** el paso termina con «histórico importado» y el número de envíos coincide con las filas de la pestaña.
+
 ## 14.31.0 — 2026-11-28 — Fecha y hora nativas y detalles del visto bueno
 
 **Impacto:**
