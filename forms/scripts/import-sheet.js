@@ -11,6 +11,7 @@ import { pathToFileURL } from 'node:url'
 import { formKey } from '../manifest.js'
 
 export const IMPORT_REASON = 'imported:sheets'
+export const ESTIMATED_REASON = 'timestamp:estimated'
 const DROP = new Set(['CC', 'URL', 'User Agent', 'IP', '_submission_id', 'Timestamp'])
 
 export function parseCsv (text) {
@@ -67,10 +68,17 @@ export function convert ({ csv, rows, form, timeZone, pageDefault = '/', fixedPa
   if (iTs < 0) throw new Error('missing_timestamp_column')
   const iUrl = col('URL')
   const iId = col('_submission_id')
+  // A row may have lost its Timestamp (hand edits): it takes the nearest earlier row's
+  // time (or the next one's for the first row) and says so in its reasons.
+  const times = body.map(row => String(row[iTs] ?? '').trim() ? sheetTime(row[iTs], timeZone) : null)
+  if (times.length && times.every(time => time === null)) throw new Error('bad_timestamp:')
   const out = []
   const seen = new Set()
-  for (const row of body) {
-    const createdAt = sheetTime(row[iTs], timeZone)
+  for (const [index, row] of body.entries()) {
+    const estimated = times[index] === null
+    const createdAt = estimated
+      ? (times.slice(0, index).reverse().find(time => time !== null) ?? times.slice(index + 1).find(time => time !== null))
+      : times[index]
     let page = pageDefault
     let origin = ''
     try { if (iUrl >= 0 && row[iUrl]) origin = new URL(row[iUrl]).pathname } catch { /* keep the default */ }
@@ -84,14 +92,14 @@ export function convert ({ csv, rows, form, timeZone, pageDefault = '/', fixedPa
     if (seen.has(id)) continue // duplicated id in the sheet: the first row wins
     seen.add(id)
     const digest = sha(JSON.stringify({ key, fields, files: [] }))
-    out.push({ id, key, page, digest, fields, createdAt })
+    out.push({ id, key, page, digest, fields, createdAt, ...(estimated ? { estimated: true } : {}) })
   }
   return out
 }
 
 export function toSql (items) {
   return items.map(item =>
-    `INSERT OR IGNORE INTO forms_submissions (id, form_key, page, digest, status, reasons, fields, files, created_at) VALUES (${sql(item.id)}, ${sql(item.key)}, ${sql(item.page)}, ${sql(item.digest)}, 'accepted', ${sql(JSON.stringify([IMPORT_REASON]))}, ${sql(JSON.stringify(item.fields))}, '[]', ${item.createdAt});`
+    `INSERT OR IGNORE INTO forms_submissions (id, form_key, page, digest, status, reasons, fields, files, created_at) VALUES (${sql(item.id)}, ${sql(item.key)}, ${sql(item.page)}, ${sql(item.digest)}, 'accepted', ${sql(JSON.stringify(item.estimated ? [IMPORT_REASON, ESTIMATED_REASON] : [IMPORT_REASON]))}, ${sql(JSON.stringify(item.fields))}, '[]', ${item.createdAt});`
   ).join('\n') + '\n'
 }
 

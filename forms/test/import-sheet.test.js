@@ -125,3 +125,21 @@ test('convert accepts workbook rows like CSV rows', () => {
   assert.equal(item.key, '/x/#f')
   assert.equal(item.createdAt, Date.parse('2025-07-11T11:04:07Z'))
 })
+
+test('a row without Timestamp takes the previous row time and is marked', () => {
+  const rows = [
+    ['Timestamp', 'Name', '_submission_id'],
+    ['45742.5', 'Ana', ''],
+    ['', 'Gemma', ''],
+    ['45754.5', 'Eli', '']
+  ]
+  const items = convert({ rows, form: 'form-contact', timeZone: ZONE })
+  assert.equal(items.length, 3)
+  assert.equal(items[1].createdAt, items[0].createdAt)
+  assert.equal(items[1].estimated, true)
+  assert.equal(items[0].estimated, undefined)
+  assert.match(toSql(items).split('\n')[1], /timestamp:estimated/)
+  const first = convert({ rows: [rows[0], rows[2], rows[3]], form: 'form-contact', timeZone: ZONE })
+  assert.equal(first[0].createdAt, first[1].createdAt)
+  assert.throws(() => convert({ rows: [rows[0], rows[2]], form: 'form-contact', timeZone: ZONE }), /bad_timestamp/)
+})
