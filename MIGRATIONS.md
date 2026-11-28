@@ -52,19 +52,25 @@ Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegram
   los campos de texto; en iOS ya no se centran, no encogen ni pintan su propia caja. El valor que llega es ISO
   (`2026-12-24`, `17:30`).
 - Los enlaces con un icono y sin texto (p. ej. el del mapa del sitio del pie) ya no llevan `icon--left`/`icon--right`.
-- Los bloques antiguos del título de un enlace con guiones (`"[dark-dot]"`, `"[nofollow light-dot-sm]"`) vuelven a
-  leerse como botón (color, `dot`, `sm`) y `nofollow`; antes salían como texto `[dark-dot]` dentro del botón.
+- Los bloques antiguos del título de un enlace (`"[dark-dot]"`, `"[nofollow light-dot-sm]"`, `"Texto [noindex]"`)
+  se reescriben en el proyecto a la forma actual, la que escribe el CMS: llaves, tokens separados por espacios y
+  `lock` en lugar de `nofollow`/`noindex` (`"{dark dot}"`, `"{lock light dot sm}"`, `"Texto {lock}"`). El motor
+  sigue leyendo la forma antigua (también con guiones) por si queda alguna, pero ningún proyecto debe conservarla.
 - La atribución de los mapas queda en «Leaflet | © OpenStreetMap», sin «contributors».
 - Las imágenes SVG del sprite combinado que se recortan («cover»: fondos, proporción fija o disco) usan una vista gemela
   `-cover` con `slice`, así que vuelven a cubrir su caja; los logos siguen con `meet` (14.29.1) sin deformarse.
-- Las comillas de apertura de `.quotes` vuelven a girarse (`display: inline-block`).
+- Las comillas de `.quotes` y `.aquotes` (apertura y cierre) son `inline-block`: la de apertura vuelve a girarse.
 
-**Acciones obligatorias:** ninguna.
+**Acciones obligatorias:** ninguna manual: `sh do update` reescribe los títulos de enlace.
+
+**Automatización:** `core/scripts/migrations/14.31.0-link-title-blocks.js` (idempotente; `--check` solo informa;
+avisa de los bloques entre corchetes con tokens desconocidos, que deja como están).
 
 **Opcional:** los proyectos que pusieron `type: text` en campos de fecha u hora para evitar el aspecto anterior en
 iPhone pueden volver a `type: date` o `type: time`.
 
-**Validación:** en iPhone y en escritorio, un campo de fecha vacío muestra su placeholder o etiqueta como los demás,
+**Validación:** `grep -rnE '\]\([^)]*\[[a-z0-9: -]+\]["\x27]\)' content data hugo.yml` no encuentra nada; en
+iPhone y en escritorio, un campo de fecha vacío muestra su placeholder o etiqueta como los demás,
 abre el calendario al tocarlo y deja el valor alineado a la izquierda con la misma altura que el resto.
 
 ## 14.30.1 — 2026-11-28 — Ayuda del campo de medidas

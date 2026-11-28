@@ -9,8 +9,6 @@
   }
   .quote:first-child,
   .quotes::before {
-    // Transforms skip inline boxes: without this the opening quote never turns.
-    display: inline-block;
     rotate: 180deg;
   }
   .quotes {
@@ -47,6 +45,16 @@
     &::after {
       color: var(--main);
     }
+  }
+  // Transforms (rotate, translate) skip inline boxes: opening and closing quotes are
+  // inline blocks alike, so both turn and shift as their rules say.
+  .quote:first-child,
+  .quote:last-child,
+  .quotes::before,
+  .quotes::after,
+  .aquotes::before,
+  .aquotes::after {
+    display: inline-block;
   }
   q:not(.quotes, .aquotes) {
     &:before,
