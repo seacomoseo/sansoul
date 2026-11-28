@@ -2,7 +2,7 @@
 // CMS (CMS.registerCustomPage). People are authorized with the GitHub session
 // of the CMS; the Worker checks push access to the site repository. Styles are
 // the forms panel's (same tokens and components).
-import { createQuotesTab } from './quotes.js'
+import { createQuotesTab, packagingText, totalWeight, weightText } from './quotes.js'
 
 const API = '/api/commerce/admin/'
 
@@ -49,6 +49,9 @@ const T = {
     payment: { pending: 'Pendiente', paid: 'Pagado', failed: 'Fallido', expired: 'Caducado', partially_refunded: 'Reembolso parcial', refunded: 'Reembolsado' },
     status: { awaiting_payment: 'Esperando pago', ready: 'A fabricar', manufacturing: 'En fabricación', shipped: 'Enviado', cancelled: 'Cancelado', inventory_exception: 'Revisar' },
     items: 'Artículos',
+    perUnit: 'por unidad',
+    totalWeight: 'Peso total',
+    weightMissing: n => `sin contar ${n} ${n === 1 ? 'artículo' : 'artículos'} sin peso`,
     buyer: 'Comprador',
     contact: 'Contacto',
     shipping: 'Enviar a',
@@ -123,6 +126,9 @@ const T = {
     payment: { pending: 'Pending', paid: 'Paid', failed: 'Failed', expired: 'Expired', partially_refunded: 'Partially refunded', refunded: 'Refunded' },
     status: { awaiting_payment: 'Awaiting payment', ready: 'To make', manufacturing: 'In production', shipped: 'Shipped', cancelled: 'Cancelled', inventory_exception: 'Needs review' },
     items: 'Items',
+    perUnit: 'per unit',
+    totalWeight: 'Total weight',
+    weightMissing: n => `not counting ${n} ${n === 1 ? 'item' : 'items'} without weight`,
     buyer: 'Buyer',
     contact: 'Contact',
     shipping: 'Ship to',
@@ -169,7 +175,7 @@ const app = document.getElementById('app')
 // Quote request notices link to /admin/orders/#quote=<submission id>.
 let wantedQuote = (location.hash.match(/^#quote=([\w-]{1,80})$/) || [])[1] || null
 // `refunding`: id of the order whose refund waits for the Stripe webhook (form hidden meanwhile).
-const state = { tab: wantedQuote ? 'quotes' : 'orders', filter: 'all', documents: false, orders: [], next: null, detail: null, contacts: null, message: '', notice: '', busy: false, refunding: null }
+const state = { tab: wantedQuote ? 'quotes' : 'orders', filter: 'all', documents: false, orders: [], next: null, detail: null, contacts: null, packaging: {}, message: '', notice: '', busy: false, refunding: null }
 
 function h (tag, attrs = {}, ...children) {
   const node = document.createElement(tag)
@@ -282,6 +288,7 @@ async function loadOrders (more = false) {
   state.orders = more ? [...state.orders, ...page.orders] : page.orders
   state.next = page.next_cursor
   state.documents = page.order_documents === true
+  state.packaging = page.packaging || {}
 }
 
 const quotes = createQuotesTab({ h, api, lang, money, date, saveBlob, githubToken, render: () => render(), fail: error => fail(error) })
@@ -322,6 +329,8 @@ async function act (action) {
 
 function detailPane (order) {
   const snapshot = order.snapshot || {}
+  const items = snapshot.items || []
+  const weight = totalWeight(items.filter(item => item.productId).map(item => [state.packaging[item.productId], item.quantity]))
   const buyer = order.delivery?.buyer || {}
   const ship = order.delivery?.shipping || {}
   const row = (label, value) => value ? [h('dt', {}, label), h('dd', {}, value)] : []
@@ -384,7 +393,11 @@ function detailPane (order) {
     order.refund_amount_minor ? h('p', { class: 'muted small' }, `${T.refunded}: ${money(order.refund_amount_minor, order.currency)}`) : null,
     state.refunding === order.id ? h('p', { class: 'muted small', role: 'status' }, T.refundWaiting) : null,
     h('h3', {}, T.items),
-    h('ul', { class: 'files' }, (snapshot.items || []).map(item => h('li', {}, h('span', { class: 'file-name' }, `${item.quantity} × ${item.name || item.sku}`), h('span', {}, money(item.lineTotalMinor, order.currency))))),
+    h('ul', { class: 'files' }, items.map(item => {
+      const pack = packagingText(state.packaging[item.productId], lang)
+      return h('li', {}, h('span', { class: 'file-name' }, `${item.quantity} × ${item.name || item.sku}`, pack ? h('span', { class: 'packaging muted small' }, item.quantity > 1 ? `${pack} (${T.perUnit})` : pack) : null), h('span', {}, money(item.lineTotalMinor, order.currency)))
+    })),
+    weight.grams ? h('p', { class: 'muted small' }, `${T.totalWeight}: ${weightText(weight.grams, lang)}${weight.missing ? ` (${T.weightMissing(weight.missing)})` : ''}`) : null,
     h('h3', {}, T.buyer),
     h('dl', { class: 'fields' }, ...row(T.contact, [buyer.name, buyer.email].filter(Boolean).join(' · ')), ...row(T.phone, buyer.phone), ...row(T.company, buyer.business_name), ...row(T.taxId, buyer.tax_id), ...row(T.invoiceRequested, snapshot.invoiceRequested ? '✓' : ''), ...row(T.terms, snapshot.terms ? `${snapshot.terms.version} · ${date(snapshot.terms.acceptedAt)}` : '')),
     ship.line1 ? [h('h3', {}, T.shipping), h('dl', { class: 'fields' }, ...row(ship.recipient || '', address), ...row(T.phone, ship.phone), ...row(T.notes, ship.notes))] : null,

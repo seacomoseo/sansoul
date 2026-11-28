@@ -169,6 +169,7 @@ svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
 .files { list-style: none; margin: 0; padding: 0; }
 .files li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; }
 .file-name { flex: 1; min-width: 120px; overflow-wrap: anywhere; }
+.file-name .packaging { display: block; }
 .card { margin-bottom: 8px; padding: 12px; border: 1px solid hsl(var(--sui-border-color-3-hsl)); border-radius: 6px; background: hsl(var(--sui-background-color-2-hsl)); }
 .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
@@ -348,6 +349,7 @@ svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
 .editor .actions + .editor-grid { margin-top: 16px; }
 .editor-lines td:first-child .select { min-width: 120px; }
 .editor-lines .input.money { min-width: 72px; }
+.editor-lines .packaging { display: block; margin-top: 2px; }
 .editor-lines .input.small-number { min-width: 56px; }
 .table-scroll.compact { flex: none; max-height: 40vh; }
 @media (max-width: 599px) { .editor-grid { grid-template-columns: minmax(0, 1fr); } }

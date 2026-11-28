@@ -156,3 +156,18 @@ test('brevo: consent queues a sync, unsubscribe queues a removal, webhook marks 
   assert.equal((await hook('s'.repeat(32), { event: 'unsubscribe', email: 'B@example.invalid' })).status, 200)
   assert.notEqual(contact(sqlite, 'b@example.invalid').unsubscribed_at, null)
 })
+
+test('admin orders: catalog packaging (weight, box size) travels with the list', async () => {
+  const { env } = fixture()
+  const { packagingByProduct } = await import('../../admin.js')
+  const products = [
+    { id: 'p1', weightGrams: 700, dimensionsCm: [31, 22, 15] },
+    { id: 'p2', weightGrams: 250 },
+    { id: 'p3', weightGrams: null }
+  ]
+  assert.deepEqual(packagingByProduct({ products }), { p1: { weight_grams: 700, dimensions_cm: [31, 22, 15] }, p2: { weight_grams: 250 } })
+  assert.equal(packagingByProduct({ products: [products[2]] }), null)
+  const call = catalog => handleAdmin(new Request('https://shop.example/api/commerce/admin/orders', { headers: { authorization: `Bearer ${'x'.repeat(40)}` } }), env, catalog)
+  assert.deepEqual((await (await call({ origin: 'https://shop.example', products })).json()).packaging.p1, { weight_grams: 700, dimensions_cm: [31, 22, 15] })
+  assert.equal('packaging' in await (await call({ origin: 'https://shop.example', products: [] })).json(), false)
+})

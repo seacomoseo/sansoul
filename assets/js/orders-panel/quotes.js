@@ -40,6 +40,8 @@ const TEXT = {
     quantity: 'Cant.',
     unit: 'Precio',
     amount: 'Importe',
+    totalWeight: 'Peso total',
+    weightMissing: n => `sin contar ${n} ${n === 1 ? 'línea' : 'líneas'} sin peso`,
     addLine: 'Añadir línea',
     removeLine: 'Quitar línea',
     shipping: 'Portes',
@@ -129,6 +131,8 @@ const TEXT = {
     quantity: 'Qty',
     unit: 'Price',
     amount: 'Amount',
+    totalWeight: 'Total weight',
+    weightMissing: n => `not counting ${n} ${n === 1 ? 'line' : 'lines'} without weight`,
     addLine: 'Add line',
     removeLine: 'Remove line',
     shipping: 'Shipping',
@@ -211,6 +215,29 @@ function countryCode (value, fallback) {
 function suggestedTax (country, postal) {
   if (country === 'ES') return NO_VAT_ES.test(postal || '') ? 'exempt' : 'standard'
   return EU.has(country) ? 'standard' : 'exempt'
+}
+
+// Packaging of catalog products (weight per unit, box size in cm), shown next to
+// order and quote lines: "0,7 kg · 31 × 22 × 15 cm".
+const decimal = (value, lang) => String(value).replace('.', lang === 'es' ? ',' : '.')
+// Non-breaking spaces keep each figure whole when a narrow cell wraps at " · ".
+export const weightText = (grams, lang) => `${decimal(Number((grams / 1000).toFixed(3)), lang)}\u00a0kg`
+export function packagingText (pack, lang) {
+  if (!pack) return ''
+  return [
+    Number.isSafeInteger(pack.weight_grams) ? weightText(pack.weight_grams, lang) : '',
+    Array.isArray(pack.dimensions_cm) ? `${pack.dimensions_cm.map(value => decimal(value, lang)).join('\u00a0×\u00a0')}\u00a0cm` : ''
+  ].filter(Boolean).join(' · ')
+}
+// Weight of [pack, quantity] lines: { grams, missing } (lines of catalog products without weight).
+export function totalWeight (lines) {
+  let grams = 0
+  let missing = 0
+  for (const [pack, quantity] of lines) {
+    if (Number.isSafeInteger(pack?.weight_grams)) grams += pack.weight_grams * quantity
+    else missing++
+  }
+  return { grams, missing }
 }
 
 // "12,5" / "12.50" / "1.234,56" → minor units; null when not a number.
@@ -455,7 +482,8 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
         description: input(line.description, { maxlength: '200' }),
         quantity: input(String(line.quantity), { type: 'number', min: '1', max: '999', class: 'input small-number' }),
         unit: input(formatInput(line.unit_minor, unit, lang), { inputmode: 'decimal', class: 'input money' }),
-        amount: h('td', { class: 'nowrap amount' })
+        amount: h('td', { class: 'nowrap amount' }),
+        packaging: h('span', { class: 'packaging muted small' })
       }
       row.product.addEventListener('change', () => {
         const product = setup.products.find(item => item.id === row.product.value)
@@ -466,7 +494,7 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
         update()
       })
       const remove = h('button', { class: 'button icon-button', type: 'button', title: T.removeLine, 'aria-label': T.removeLine, disabled: locked, onclick: () => { lineRows.splice(lineRows.indexOf(row), 1); row.node.remove(); update() } }, h('span', { class: 'ms', 'aria-hidden': 'true' }, 'delete'))
-      row.node = h('tr', {}, h('td', {}, row.product), h('td', {}, row.description), h('td', {}, row.quantity), h('td', {}, row.unit), row.amount, h('td', {}, remove))
+      row.node = h('tr', {}, h('td', {}, row.product), h('td', {}, row.description, row.packaging), h('td', {}, row.quantity), h('td', {}, row.unit), row.amount, h('td', {}, remove))
       lineRows.push(row)
       linesBody.append(row.node)
     }
@@ -500,12 +528,17 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
     }
 
     const totalsNode = h('dl', { class: 'fields totals' })
+    const weightNode = h('p', { class: 'muted small' })
+    const packOf = id => setup.products.find(product => product.id === id)
     function update () {
       const value = collect()
       lineRows.forEach((row, index) => {
         const line = value.lines[index]
         row.amount.textContent = line.unit_minor >= 0 && line.quantity > 0 ? money(line.unit_minor * line.quantity, setup.currency) : '—'
+        row.packaging.textContent = packagingText(packOf(line.product_id), lang)
       })
+      const weight = totalWeight(value.lines.filter(line => line.product_id && line.quantity > 0).map(line => [packOf(line.product_id), line.quantity]))
+      weightNode.textContent = weight.grams ? `${T.totalWeight}: ${weightText(weight.grams, lang)}${weight.missing ? ` (${T.weightMissing(weight.missing)})` : ''}` : ''
       const valid = value.lines.every(line => line.unit_minor >= 0) && value.shipping_minor >= 0 && (!value.discount || value.discount.value >= 0)
       const totals = valid ? previewTotals(value, setup) : null
       const row = (label, amount) => [h('dt', {}, label), h('dd', {}, amount)]
@@ -559,6 +592,7 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
       h('h3', {}, T.lines),
       h('div', { class: 'table-scroll editor-lines' }, h('table', { class: 'data-table' },
         h('thead', {}, h('tr', {}, [T.product, T.description, T.quantity, T.unit, T.amount, ''].map(label => h('th', {}, label)))), linesBody)),
+      weightNode,
       locked ? null : h('div', { class: 'actions' }, h('button', { class: 'button', type: 'button', onclick: () => { addLine({ product_id: '', description: '', quantity: 1, unit_minor: 0 }); update() } }, T.addLine)),
       h('div', { class: 'editor-grid' },
         labelled(T.shipping, inputs.shipping), labelled(T.tax, inputs.tax),

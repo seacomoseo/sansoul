@@ -42,6 +42,16 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.30.0 — 2026-11-28 — Embalaje en Pedidos y proformas
+
+**Impacto:** el panel «Pedidos» muestra bajo cada artículo el peso por unidad y las medidas del producto
+(`commerce_weight_kg` y `commerce_dimensions_cm` del catálogo actual) y el peso total del pedido. El editor de proformas
+lo muestra bajo el concepto de cada línea de catálogo, con el peso total. Los productos sin esos campos no muestran nada.
+
+**Acciones obligatorias:** ninguna. Opcional: rellenar peso y medidas de los productos que no los tengan.
+
+**Validación:** un pedido con productos que tienen peso y medidas los muestra en su detalle, y el peso total cuadra.
+
 ## 14.29.3 — 2026-11-28 — Iconos de la página 404
 
 **Impacto:** los iconos de Material Symbols que solo usa la página 404 (p. ej. `cancel`) no entraban en el subconjunto

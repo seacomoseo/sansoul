@@ -218,6 +218,19 @@ function adminOrder (order, documents = false) {
 // Optional shipping reference sent with `ship`: a carrier tracking link or code.
 const trackingValid = value => value.length >= 1 && value.length <= 200 && !Array.from(value).some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)
 
+// Packaging data (weight per unit, box size) of catalog products, keyed by product id,
+// so the panel shows it next to each order line. Current catalog values: it is
+// operational data for packing, not part of the order record.
+export function packagingByProduct (catalog) {
+  const entries = (catalog?.products || [])
+    .filter(product => Number.isSafeInteger(product.weightGrams) || Array.isArray(product.dimensionsCm))
+    .map(product => [product.id, {
+      weight_grams: Number.isSafeInteger(product.weightGrams) ? product.weightGrams : null,
+      ...(Array.isArray(product.dimensionsCm) ? { dimensions_cm: product.dimensionsCm } : {})
+    }])
+  return entries.length ? Object.fromEntries(entries) : null
+}
+
 async function readTracking (request) {
   if (!/^application\/json/i.test(request.headers.get('content-type') || '')) return null
   const { value } = await readJsonBody(request, 1024)
@@ -660,7 +673,8 @@ export async function handleAdmin (request, env, catalog) {
     if (path === '/api/commerce/admin/orders' && request.method === 'GET') {
       const documents = Boolean(catalog?.orderDocuments)
       const page = await listOrders(db, url, 50, documents)
-      return jsonResponse({ orders: page.orders.map(order => adminOrder(order, documents)), next_cursor: page.nextCursor, ...(documents ? { order_documents: true } : {}) })
+      const packaging = packagingByProduct(catalog)
+      return jsonResponse({ orders: page.orders.map(order => adminOrder(order, documents)), next_cursor: page.nextCursor, ...(documents ? { order_documents: true } : {}), ...(packaging ? { packaging } : {}) })
     }
     if (path === '/api/commerce/admin/export.csv' && request.method === 'GET') {
       const page = await listOrders(db, url, 100)
