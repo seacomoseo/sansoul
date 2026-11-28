@@ -42,6 +42,14 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.30.1 — 2026-11-28 — Ayuda del campo de medidas
+
+**Impacto:** la ayuda de «Medidas de la caja» de 14.30.0 rompía el YAML del CMS y el build. Corregida.
+
+**Acciones obligatorias:** ninguna; actualizar desde 14.30.0.
+
+**Validación:** el proyecto compila.
+
 ## 14.30.0 — 2026-11-28 — Embalaje en Pedidos y proformas
 
 **Impacto:** el panel «Pedidos» muestra bajo cada artículo el peso por unidad y las medidas del producto
