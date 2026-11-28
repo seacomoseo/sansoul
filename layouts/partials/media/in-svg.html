@@ -26,6 +26,10 @@
     {{- end -}}
     {{- $svg_token := print "__SANSOUL_SVG_" ($resource_id | urlize) "__" -}}
     {{- $svg_image_token := print "__SANSOUL_SVG_IMAGE_" ($resource_id | urlize) "__" -}}
+    {{- /* Cover images ask for the sprite view that slices; a standalone file drops the mark. */ -}}
+    {{- if or .is_bg (and (not .contain) (or (and .ratio (ne .ratio "auto")) .disc)) -}}
+      {{- $svg_image_token = print $svg_image_token "__SANSOUL_SVG_COVER__" -}}
+    {{- end -}}
     {{- $vid_data    := .vid | not | not -}}
     {{- $vid_name    := index .vid "name" | default "aux" -}}
     {{- $vid_src     := index .vid "src" -}}

@@ -13,11 +13,21 @@ export function initFormShow () {
           const show = matchesFormCondition(item.dataset.showIf, name => formFieldHasValue(form, name))
           item.classList.toggle('form__item--show', show)
         })
+        // Date and time inputs have no :placeholder-shown; CSS reads data-empty instead.
+        form.querySelectorAll('input[type="date"], input[type="time"]').forEach(input => {
+          input.toggleAttribute('data-empty', !input.value)
+        })
         form.querySelectorAll('input[type="range"]').forEach(input => {
           const output = input.parentElement.querySelector('output')
           if (output) output.value = input.value
         })
       }
+      // A click anywhere on a date or time field opens its picker, not only on the small icon.
+      form.addEventListener('click', event => {
+        const input = event.target.closest?.('input[type="date"], input[type="time"]')
+        if (!input || input.disabled || input.readOnly || !('showPicker' in input)) return
+        try { input.showPicker() } catch {}
+      })
       form.addEventListener('change', refresh)
       form.addEventListener('input', refresh)
       // Native reset values are applied after its event has dispatched.

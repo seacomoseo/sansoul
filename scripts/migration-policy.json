@@ -44,6 +44,9 @@
     ],
     "14.28.0": [
       "14.28.0-slider-arrows.js"
+    ],
+    "14.31.0": [
+      "14.31.0-link-title-blocks.js"
     ]
   },
   "reviewed": [

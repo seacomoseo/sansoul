@@ -77,7 +77,7 @@ Side effects: Registers icons/scripts indirectly through called partials; does n
   "icon"           (slice "text" "email" "tel" "number" "date" "time" "area" "select"                                                       )
   "min_max_length" (slice "text" "email" "tel"                                                                                              )
   "wrap"           (slice "hidden" "br" "hr"                                                                                                )
-  "onfocus"        (slice "date" "time"                                                                                                     )
+  "picker"         (slice "date" "time"                                                                                                     )
 -}}
 
 
@@ -410,12 +410,9 @@ Side effects: Registers icons/scripts indirectly through called partials; does n
       {{- end -}}
       {{- /*  tag_inputs  */ -}}
       {{- if $type | in $slices.tag_inputs -}}
-        {{- $onfocus  := false -}}
-        {{- $onblur   := false -}}
-        {{- if .type | in $slices.onfocus -}}
-          {{- $onfocus = print "(this.type='" $type "')" -}}
-          {{- $onblur  = "(this.type='text')" -}}
-        {{- end -}}
+        {{- /* Native date and time inputs keep their picker. They have no placeholder, so
+          data-empty (kept by form-show.js) lets CSS show the placeholder or floating label. */ -}}
+        {{- $picker := $type | in $slices.picker -}}
 
         {{- $min       := "" -}}
         {{- $minlength := "" -}}
@@ -478,15 +475,14 @@ Side effects: Registers icons/scripts indirectly through called partials; does n
           "step"             $step
           "value"            $value
           "class"            "form__input"
-          "type"             (cond $onfocus "text" $type)
+          "type"             $type
+          "data-empty"       $picker
           "name"             $name
           "data-req"         $req
           "data-req-if"      $req_if
           "placeholder"      $placeholder
           "data-placeholder" $placeholder_data
           "data-base-name"   .base_name
-          "onfocus"          $onfocus
-          "onblur"           $onblur
           "accept"           .accept
           "pattern"          .regex
           "min"              $min
@@ -500,6 +496,9 @@ Side effects: Registers icons/scripts indirectly through called partials; does n
         -}}
         {{- $input_attrs  = partial "func/attrs" $input_attrs }}
         <input {{- $input_attrs }}>
+        {{- if and $picker $placeholder }}
+          <span class="form__ph" aria-hidden="true">{{ $placeholder }}</span>
+        {{- end -}}
         {{- if eq $type "range" }}
           <output class="form__range-value" for="{{ $input_id }}">{{ $value }}</output>
         {{- end }}

@@ -32,9 +32,13 @@ test('combined sprite image views keep their aspect ratio and never reveal a nei
     const [x, y, width, height] = box.split(/\s+/).map(Number)
     return { id, x, y, width, height, rest }
   })
-  assert.deepEqual(views.map(view => [view.id, view.width, view.height]), [['view-wide', 120, 30], ['view-tall', 40, 80]])
-  for (const view of views) assert.match(view.rest, /preserveAspectRatio="xMidYMid meet"/, `${view.id} letterboxes instead of stretching`)
-  const [wide, tall] = views
+  assert.deepEqual(views.map(view => [view.id, view.width, view.height]), [['view-wide', 120, 30], ['view-wide-cover', 120, 30], ['view-tall', 40, 80], ['view-tall-cover', 40, 80]])
+  for (const view of views) {
+    const fit = view.id.endsWith('-cover') ? 'slice' : 'meet'
+    assert.match(view.rest, new RegExp(`preserveAspectRatio="xMidYMid ${fit}"`), `${view.id} keeps its aspect ratio (${fit})`)
+  }
+  const [wide, wideCover, tall] = views
+  assert.deepEqual([wideCover.x, wideCover.y], [wide.x, wide.y], 'the cover twin frames the same image')
   assert.ok(tall.x >= wide.x + wide.width, 'images own distinct horizontal bands')
   assert.ok(tall.y >= wide.y + wide.height, 'images own distinct vertical bands')
 })

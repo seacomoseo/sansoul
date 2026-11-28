@@ -116,6 +116,8 @@ hugo.Store after all page-local Stores have been populated.
 {{- range $token, $reference := $references -}}
   {{- $html = replace $html $token $reference -}}
 {{- end -}}
+{{- $html = replaceRE `(#sansoul-image-view-[A-Za-z0-9_-]+)__SANSOUL_SVG_COVER__` "${1}-cover" $html -}}
+{{- $html = replace $html "__SANSOUL_SVG_COVER__" "" -}}
 {{- if hugo.IsProduction -}}
   {{- $minify_path := print "sansoul/deferred/" (substr (sha256 (print $format "|" page.RelPermalink)) 0 12) ".html" -}}
   {{- $minified := $html | resources.FromString $minify_path | minify -}}
