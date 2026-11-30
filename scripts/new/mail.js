@@ -2,7 +2,7 @@
 Purpose: `mail` step (14.32). Leaves the site mail chain ready (mail/README.md):
   1. Cloudflare Email Sending from the project's own domain: onboards the zone
      for sending (Cloudflare adds its cf-bounce records itself), sets
-     params.worker_vars.MAIL_CLOUDFLARE (formularios@<zone>) in hugo.yml, which
+     params.worker_vars.MAIL_CLOUDFLARE (forms@<zone>) in hugo.yml, which
      adds the MAIL_SEND binding on the next deploy, and compares the form
      recipients with the verified destination addresses of the account (on
      Workers Free only those receive Cloudflare mail; the rest go through the
@@ -28,7 +28,7 @@ const CF = 'https://api.cloudflare.com/client/v4'
 const RESEND = 'https://api.resend.com'
 export const SHARED_ID = 'seacomoseo'
 export const SHARED_DOMAIN = process.env.SANSOUL_SHARED_MAIL_DOMAIN || 'sends.seacomoseo.com'
-export const SHARED_SENDER = `formularios@${SHARED_DOMAIN}`
+export const SHARED_SENDER = `forms@${SHARED_DOMAIN}`
 const PERMISSIONS = {
   account: [
     '2d5b4b1f6c89487bb7184c2c1dcd3bf1', // Email Sending Read
@@ -39,7 +39,7 @@ const PERMISSIONS = {
   zone: ['82e64a83756745bbbb1c9c2701bf816b'] // DNS Read
 }
 
-export const senderFor = zone => `formularios@${zone}`
+export const senderFor = zone => `forms@${zone}`
 
 // Owner recipients of every Worker form, from the generated manifest.
 export function formRecipients (dir) {

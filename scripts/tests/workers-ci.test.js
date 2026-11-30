@@ -233,7 +233,7 @@ test('14.18.0 migration never pins the shared Apps Script (14.29.2)', () => {
 })
 
 test('Worker config: MAIL_CLOUDFLARE adds the send_email binding only with a mail backend', () => {
-  const yml = 'baseURL: https://demo.example.dev\nparams:\n  owner: acme\n  repo: site\n  worker: demo\n  worker_vars:\n    MAIL_CLOUDFLARE: formularios@example.dev\n'
+  const yml = 'baseURL: https://demo.example.dev\nparams:\n  owner: acme\n  repo: site\n  worker: demo\n  worker_vars:\n    MAIL_CLOUDFLARE: forms@example.dev\n'
   const directory = project({ 'hugo.yml': yml })
   try {
     assert.equal(JSON.parse(renderConfig(planWorker(directory, { core: 'core' })).replace(/^\/\/.*\n/, '')).send_email, undefined)
@@ -241,7 +241,7 @@ test('Worker config: MAIL_CLOUDFLARE adds the send_email binding only with a mai
     fs.writeFileSync(path.join(directory, 'worker/forms.generated.js'), formsManifest)
     const config = JSON.parse(renderConfig(planWorker(directory, { core: 'core' })).replace(/^\/\/.*\n/, ''))
     assert.deepEqual(config.send_email, [{ name: 'MAIL_SEND' }])
-    assert.equal(config.vars.MAIL_CLOUDFLARE, 'formularios@example.dev')
+    assert.equal(config.vars.MAIL_CLOUDFLARE, 'forms@example.dev')
   } finally {
     fs.rmSync(directory, { recursive: true, force: true })
   }

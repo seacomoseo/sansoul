@@ -42,6 +42,20 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.32.1 — 2026-11-30 — Remitente `forms@`
+
+**Impacto:** el remitente por defecto del correo del sitio pasa de `formularios@` a `forms@`. Afecta a la cuenta
+compartida (`forms@sends.seacomoseo.com`) y a Cloudflare (`MAIL_CLOUDFLARE: forms@<dominio>`, que `sh do new --only
+mail` escribe en `hugo.yml`).
+
+**Acciones obligatorias:** en los proyectos que ya tienen `MAIL_SHARED`, ejecutar `sh do new --only mail --rotate
+--apply`: crea la clave nueva con el remitente `forms@` y borra la anterior. Si `hugo.yml` tiene `MAIL_CLOUDFLARE:
+formularios@…`, cambiarlo a `forms@…`; el paso lo respeta y solo avisa. Los avisos que estén en cola con el remitente
+anterior quedan retenidos (`authority_drift`) y se liberan desde el panel.
+
+**Validación:** en «Correo», la cuenta compartida muestra `forms@sends.seacomoseo.com`, y una prueba de formulario a
+achucore llega con ese remitente.
+
 ## 14.32.0 — 2026-11-30 — Correo por defecto: Cloudflare, Resend y cuentas de respaldo
 
 **Impacto:** el correo del sitio admite dos proveedores nuevos y una cadena de respaldo. `cloudflare` envía con

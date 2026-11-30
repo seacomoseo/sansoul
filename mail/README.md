@@ -76,13 +76,13 @@ retenida como siempre, porque el correo podría haber salido ya.
 Orden:
 
 1. La elección del cliente: `form.account`, la ruta del tipo, la variable de la función o la ruta `default`.
-2. **Cloudflare** (`cloudflare`), si el Worker tiene `MAIL_CLOUDFLARE` (remitente, p. ej. `formularios@cliente.es`)
+2. **Cloudflare** (`cloudflare`), si el Worker tiene `MAIL_CLOUDFLARE` (remitente, p. ej. `forms@cliente.es`)
    y el binding `MAIL_SEND` (el build lo añade solo con esa variable). Envía desde el dominio del cliente con
    Cloudflare Email Sending, que debe estar activo en esa zona y en la misma cuenta. En Workers Free solo llega a las
    **direcciones de destino verificadas** de la cuenta. El resto devuelve `E_RECIPIENT_PLAN_RESTRICTED`, sin enviar
    nada, y pasa a la cuenta siguiente.
 3. **Cuentas compartidas** del secreto `MAIL_SHARED` (mismo formato que `MAIL_ACCOUNTS`). Hoy es la cuenta de
-   Resend de la agencia, `formularios@sends.seacomoseo.com`, con una clave de solo envío por proyecto.
+   Resend de la agencia, `forms@sends.seacomoseo.com`, con una clave de solo envío por proyecto.
 4. Las entradas de `MAIL_ACCOUNTS` con `"fallback": true`.
 5. `FORMS_GMAIL_DEFAULT`, como último recurso, solo cuando hay cadena. Sin cadena sigue siendo el último valor por
    defecto, como antes.
@@ -109,7 +109,7 @@ Resend recibe el id del trabajo como `Idempotency-Key`: un reintento del mismo t
 - Activa Cloudflare Email Sending en la zona del proyecto con un token de cuenta que dura una hora y se borra al
   terminar. Cloudflare añade solo `cf-bounce.<dominio>` (MX y SPF) y `cf-bounce._domainkey`, y `_dmarc` solo si no
   existe. No toca el MX ni el SPF de la raíz, así que convive con Email Routing, Brevo, SMTP2GO y Resend.
-- Escribe `MAIL_CLOUDFLARE: formularios@<dominio>` en `params.worker_vars` de `hugo.yml`.
+- Escribe `MAIL_CLOUDFLARE: forms@<dominio>` en `params.worker_vars` de `hugo.yml`.
 - Compara los destinatarios de los formularios (`worker/forms.generated.js`) con las direcciones verificadas de la
   cuenta. Los que faltan reciben por la cuenta compartida. Con `--verify-mails`, Cloudflare les envía su correo de
   verificación. Es un correo al cliente, así que solo se hace con su permiso.

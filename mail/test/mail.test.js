@@ -603,11 +603,11 @@ describe('Worker secrets and the OAuth relay', () => {
 })
 
 describe('fallback chain (14.32)', () => {
-  const shared = { seacomoseo: { provider: 'resend', sender: 'formularios@sends.example.test', sender_name: 'Web', api_key: RESEND_KEY } }
+  const shared = { seacomoseo: { provider: 'resend', sender: 'forms@sends.example.test', sender_name: 'Web', api_key: RESEND_KEY } }
   let binding
   beforeEach(() => {
     binding = createFakeBinding()
-    Object.assign(env, { MAIL_CLOUDFLARE: 'formularios@example.test', MAIL_SEND: binding, MAIL_SHARED: JSON.stringify(shared) })
+    Object.assign(env, { MAIL_CLOUDFLARE: 'forms@example.test', MAIL_SEND: binding, MAIL_SHARED: JSON.stringify(shared) })
   })
 
   test('Cloudflare sends first; an unverified visitor goes through the shared Resend account', async () => {
@@ -620,13 +620,13 @@ describe('fallback chain (14.32)', () => {
     assert.deepEqual(ownerJob.authority.fallbacks.map(item => item.ref), ['seacomoseo', 'main'])
     assert.deepEqual(binding.state.sent[0].to, ['owner@example.test'])
     assert.equal(binding.state.sent[0].replyTo, 'visitor@example.org')
-    assert.deepEqual(binding.state.sent[0].from, { email: 'formularios@example.test', name: 'Web Ejemplo' })
+    assert.deepEqual(binding.state.sent[0].from, { email: 'forms@example.test', name: 'Web Ejemplo' })
     assert.deepEqual([visitorJob.state, visitorJob.authority.provider, visitorJob.via.provider, visitorJob.via.ref], ['sent', 'cloudflare', 'resend', 'seacomoseo'])
     assert.deepEqual(visitorJob.via.failover, [{ ref: 'cloudflare', error: 'cloudflare_recipient_plan_restricted' }])
     assert.equal(ownerJob.via, null)
     const mail = providers.state.resend[0]
     assert.deepEqual(mail.body.to, ['visitor@example.org'])
-    assert.equal(mail.body.from, '"Web" <formularios@sends.example.test>')
+    assert.equal(mail.body.from, '"Web" <forms@sends.example.test>')
     assert.equal(mail.idempotency, `${id}.confirmation`)
     assert.equal(google.state.sent.length, 0)
   })
