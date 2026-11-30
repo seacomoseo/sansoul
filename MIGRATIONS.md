@@ -42,6 +42,25 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.32.0 — 2026-11-30 — Correo por defecto: Cloudflare, Resend y cuentas de respaldo
+
+**Impacto:** el correo del sitio admite dos proveedores nuevos y una cadena de respaldo. `cloudflare` envía con
+Cloudflare Email Sending desde el dominio del propio proyecto (binding `MAIL_SEND`, que el build añade cuando
+`params.worker_vars.MAIL_CLOUDFLARE` tiene el remitente). `resend` funciona como cuenta del panel o del secreto
+`MAIL_SHARED`, que guarda las cuentas compartidas. Si la cuenta elegida no puede enviar y se sabe que no salió nada, el
+envío pasa a la siguiente cuenta: primero la cuenta elegida en el CMS, luego Cloudflare, luego la compartida y, por
+último, `FORMS_GMAIL_DEFAULT`. Una respuesta ambigua nunca pasa a otra cuenta. En los proyectos con cadena, los
+archivos grandes van al Drive de `FORMS_GMAIL_DEFAULT` si nadie eligió otro. Sin cadena, nada cambia. La migración D1
+`0010_mail_fallback.sql` añade `forms_jobs.sent_via`, donde queda la cuenta de respaldo que envió.
+
+**Acciones obligatorias:** ninguna. Para activar el correo por defecto en un proyecto, `sh do new --only cloudflare,mail
+--apply`. Añadir `--verify-mails` solo con el permiso del cliente, porque Cloudflare le envía un correo de verificación.
+El paso escribe `MAIL_CLOUDFLARE` en `hugo.yml`, que hay que publicar.
+
+**Validación:** en «Correo» aparecen las cuentas `cloudflare` y la compartida con el distintivo «Respaldo automático».
+Una prueba de formulario a una dirección verificada sale por Cloudflare, y a una no verificada sale por la compartida
+(el detalle del envío lo indica).
+
 ## 14.31.1 — 2026-11-28 — Histórico de formularios con filas sin fecha
 
 **Impacto:** `sh do new --only forms-history` abortaba con `bad_timestamp:` si una fila de la hoja antigua no tenía

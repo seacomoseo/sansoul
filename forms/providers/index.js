@@ -1,5 +1,5 @@
 // Compatibility entry: forms now send through the site mailer (mail/index.js),
-// which owns every provider (hold, gmail, brevo, smtp2go, smtp).
+// which owns every provider (hold, gmail, brevo, smtp2go, smtp, resend, cloudflare).
 import { FormsError } from '../http.js'
 import { createMailer } from '../../mail/index.js'
 import { DeliveryError } from './errors.js'

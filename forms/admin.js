@@ -370,7 +370,8 @@ async function detail (db, id, delivery) {
   const drive = new Map((await db.prepare('SELECT idx, link, verified_at FROM forms_drive_files WHERE submission_id = ?').bind(id).all()).results.map(row => [row.idx, row]))
   const jobs = (await db.prepare(
     `SELECT id, channel, state, last_error, attempts, updated_at, provider_ref, authority,
-       json_extract(authority, '$.provider') AS provider, json_extract(authority, '$.account') AS account,
+       COALESCE(json_extract(sent_via, '$.provider'), json_extract(authority, '$.provider')) AS provider,
+       COALESCE(json_extract(sent_via, '$.account'), json_extract(authority, '$.account')) AS account, sent_via IS NOT NULL AS via_fallback,
        json_extract(authority, '$.to') AS recipients, json_extract(authority, '$.files.mode') AS files_mode
      FROM forms_jobs WHERE submission_id = ? ORDER BY channel DESC, updated_at DESC, rowid DESC`
   ).bind(id).all()).results
@@ -408,6 +409,7 @@ async function detail (db, id, delivery) {
       id: job.id,
       provider: job.provider,
       account: job.account || null,
+      ...(job.via_fallback ? { fallback: true } : {}),
       recipients: job.channel === 'owner' ? parse(job.recipients, []) : [],
       filesMode: job.files_mode || null,
       ref: job.provider_ref || null

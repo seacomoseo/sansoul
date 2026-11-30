@@ -12,6 +12,7 @@ import { context, identityHint, STEPS } from '../new.js'
 import { findAccount, hosts, production, renamable, sameName } from '../new/cloudflare.js'
 import { domainTabs, historyPlan, projectFormIds } from '../new/forms-history.js'
 import { callbackUri, grantKey, missingSecrets, SECRETS } from '../new/gmail.js'
+import { formRecipients, recipientsReport, senderFor } from '../new/mail.js'
 
 const quiet = fn => {
   const log = console.log
@@ -439,4 +440,20 @@ test('cloudflare account: a zone present in two accounts (mid-move) is never gue
   assert.equal((await findAccount({ domain: 'acme.es', worker: 'site', cfAccount: 'new' }, cf)).id, 'new')
   zones.pop()
   assert.equal((await findAccount({ domain: 'acme.es', worker: 'site' }, cf)).id, 'old')
+})
+
+test('mail step: after gmail and before publish; recipients against verified addresses', t => {
+  const ids = STEPS.map(s => s.id)
+  assert.ok(ids.indexOf('gmail') < ids.indexOf('mail'))
+  assert.ok(ids.indexOf('mail') < ids.indexOf('publish'))
+  assert.equal(senderFor('acme.es'), 'formularios@acme.es')
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sansoul-mail-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  assert.equal(formRecipients(dir), null)
+  fs.mkdirSync(path.join(dir, 'worker'))
+  fs.writeFileSync(path.join(dir, 'worker', 'forms.generated.js'), '// Generated\nexport const manifest = {"specs":{"a":{"to":["Info@Acme.es"]},"b":{"to":["info@acme.es","otra@acme.es"]},"c":{"to":["tercera@acme.es"]}}}\n')
+  const recipients = formRecipients(dir)
+  assert.deepEqual(recipients, ['info@acme.es', 'otra@acme.es', 'tercera@acme.es'])
+  const report = recipientsReport(recipients, [{ email: 'info@acme.es', verified: '2026-01-01' }, { email: 'Otra@acme.es', verified: null }])
+  assert.deepEqual(report, { verified: ['info@acme.es'], waiting: ['otra@acme.es'], missing: ['tercera@acme.es'] })
 })
