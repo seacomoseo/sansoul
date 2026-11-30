@@ -446,7 +446,7 @@ test('mail step: after gmail and before publish; recipients against verified add
   const ids = STEPS.map(s => s.id)
   assert.ok(ids.indexOf('gmail') < ids.indexOf('mail'))
   assert.ok(ids.indexOf('mail') < ids.indexOf('publish'))
-  assert.equal(senderFor('acme.es'), 'formularios@acme.es')
+  assert.equal(senderFor('acme.es'), 'forms@acme.es')
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sansoul-mail-'))
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
   assert.equal(formRecipients(dir), null)
