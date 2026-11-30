@@ -9,7 +9,7 @@ import { validAddress } from '../forms/mime.js'
 import { connectRef, googleConfigured, grantKeyConfigured, startConnect } from '../forms/grants.js'
 import { driveEnabled } from '../forms/intake.js'
 import { hitRate, requireDatabase } from '../forms/store.js'
-import { ACCOUNT_ID, accountProvider, deleteAccount, listAccounts, loadRoutes, recordTest, renameGmail, resolveAccountId, saveAccount, saveRoutes } from './accounts.js'
+import { ACCOUNT_ID, accountProvider, deleteAccount, fallbackIds, listAccounts, loadRoutes, recordTest, renameGmail, resolveAccountId, saveAccount, saveRoutes } from './accounts.js'
 import { DRIVE_KIND, mailKinds } from './kinds.js'
 
 const DAY_MS = 24 * 3600 * 1000
@@ -39,13 +39,14 @@ async function summary (db, env) {
   effective[DRIVE_KIND] = routes[DRIVE_KIND] ? { id: routes[DRIVE_KIND], source: 'route' } : owner?.provider === 'gmail' ? { id: owner.id, source: 'forms.owner' } : null
   const [unconfigured, sent] = (await db.batch([
     db.prepare("SELECT COUNT(*) AS n FROM forms_jobs WHERE state = 'held' AND last_error = ?").bind(UNCONFIGURED),
-    db.prepare(`SELECT json_extract(authority, '$.ref') AS ref, COUNT(*) AS sent FROM forms_jobs
+    db.prepare(`SELECT COALESCE(json_extract(sent_via, '$.ref'), json_extract(authority, '$.ref')) AS ref, COUNT(*) AS sent FROM forms_jobs
       WHERE state = 'sent' AND updated_at >= ? GROUP BY ref`).bind(Date.now() - DAY_MS)
   ])).map(result => result.results)
   return {
     accounts: accounts.map(account => ({ ...account, sent24h: sent.find(row => row.ref === account.id)?.sent || 0 })),
     routes,
     effective,
+    fallbacks: fallbackIds(env),
     kinds: mailKinds().map(kind => ({ id: kind.id, label: kind.label, group: kind.group, gmailOnly: kind.gmailOnly })),
     hold: env.FORMS_PROVIDER === 'hold',
     formsDriveEnabled: driveEnabled(env),

@@ -30,6 +30,7 @@ import gsc from './new/gsc.js'
 import drive from './new/drive.js'
 import formsHistory from './new/forms-history.js'
 import gmail from './new/gmail.js'
+import mail from './new/mail.js'
 
 const netlify = {
   id: 'netlify',
@@ -61,7 +62,7 @@ const publish = {
   }
 }
 
-export const STEPS = [repo, team, cloudflare, ciToken, gitlab, netlify, ga4, gsc, drive, formsHistory, gmail, publish, retire]
+export const STEPS = [repo, team, cloudflare, ciToken, gitlab, netlify, ga4, gsc, drive, formsHistory, gmail, mail, publish, retire]
 
 const HELP = `Uso:
   Proyecto nuevo:     sh <motor>/do new <dominio> --owner <org> [opciones]
@@ -79,7 +80,9 @@ Opciones:
   --gitlab-old NS/P   proyecto de GitLab antiguo a renombrar; --delete-old lo borra tras copiar
   --dir PATH          carpeta del clon (por defecto ~/repos/<dominio>)
   --only a,b          pasos: ${STEPS.map(s => s.id).join(', ')}
-  --rotate            regenera el token de CI y la clave de GitLab
+  --rotate            regenera el token de CI, la clave de GitLab y la de envío de Resend
+  --verify-mails      con --apply, el paso mail pide a Cloudflare que envíe su correo de verificación
+                      a los destinatarios de los formularios que falten (es un correo al cliente)
   --apply             ejecuta (sin él solo muestra el plan)
   --production        permite zona, DNS, dominios del Worker y verificar Search Console
   --retire            tras verificar la migración: borra el Pages antiguo y el repo antiguo
@@ -104,6 +107,7 @@ async function main () {
       dir: { type: 'string' },
       only: { type: 'string' },
       rotate: { type: 'boolean' },
+      'verify-mails': { type: 'boolean' },
       apply: { type: 'boolean' },
       production: { type: 'boolean' },
       help: { type: 'boolean', short: 'h' }
@@ -178,6 +182,7 @@ export function context (values, positionals) {
     gitlabOld: values['gitlab-old'] || '',
     deleteOld: Boolean(values['delete-old']),
     rotate: Boolean(values.rotate),
+    verifyMails: Boolean(values['verify-mails']),
     apply: Boolean(values.apply),
     production: Boolean(values.production),
     created: false,

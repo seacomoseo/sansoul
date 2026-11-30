@@ -14,6 +14,8 @@ ninguna cuenta de Seacomoseo.
 | `brevo` | Clave API (`POST https://api.brevo.com/v3/smtp/email`) | `mail_accounts` o secreto `MAIL_ACCOUNTS` |
 | `smtp2go` | Clave API (`POST https://api.smtp2go.com/v3/email/send`) | `mail_accounts` o secreto `MAIL_ACCOUNTS` |
 | `smtp` | Servidor, puerto 587 (STARTTLS) / 465 (TLS) / 2525, usuario y contraseña | `mail_accounts` o secreto `MAIL_ACCOUNTS` |
+| `resend` | Clave API (`POST https://api.resend.com/emails`, `Idempotency-Key`) | `mail_accounts`, secreto `MAIL_ACCOUNTS` o `MAIL_SHARED` |
+| `cloudflare` | Binding `send_email` `MAIL_SEND` + variable `MAIL_CLOUDFLARE` (remitente), sin clave | Configuración del Worker (solo lectura) |
 
 - Puede haber varias cuentas a la vez, también dos del mismo proveedor con
   remitentes distintos. Todas comparten un espacio de ids (`[A-Za-z0-9_.-]`).
@@ -63,6 +65,63 @@ Orden de resolución:
 
 `drive`: la ruta `drive` (solo Gmail) o, si no hay, la cuenta de
 `forms.owner`/`commerce.merchant` cuando es Gmail.
+
+## Cadena de respaldo y correo por defecto (14.32)
+
+Cada envío prueba varias cuentas hasta que una funciona. Cuando una cuenta no puede enviar y se sabe que no salió
+nada (respuestas `retry` o `fatal`: cuota, clave revocada, destinatario no permitido, dominio sin verificar…), el
+trabajo pasa a la siguiente cuenta de su cadena. Una respuesta ambigua (red caída o 5xx después de enviar) se queda
+retenida como siempre, porque el correo podría haber salido ya.
+
+Orden:
+
+1. La elección del cliente: `form.account`, la ruta del tipo, la variable de la función o la ruta `default`.
+2. **Cloudflare** (`cloudflare`), si el Worker tiene `MAIL_CLOUDFLARE` (remitente, p. ej. `formularios@cliente.es`)
+   y el binding `MAIL_SEND` (el build lo añade solo con esa variable). Envía desde el dominio del cliente con
+   Cloudflare Email Sending, que debe estar activo en esa zona y en la misma cuenta. En Workers Free solo llega a las
+   **direcciones de destino verificadas** de la cuenta. El resto devuelve `E_RECIPIENT_PLAN_RESTRICTED`, sin enviar
+   nada, y pasa a la cuenta siguiente.
+3. **Cuentas compartidas** del secreto `MAIL_SHARED` (mismo formato que `MAIL_ACCOUNTS`). Hoy es la cuenta de
+   Resend de la agencia, `formularios@sends.seacomoseo.com`, con una clave de solo envío por proyecto.
+4. Las entradas de `MAIL_ACCOUNTS` con `"fallback": true`.
+5. `FORMS_GMAIL_DEFAULT`, como último recurso, solo cuando hay cadena. Sin cadena sigue siendo el último valor por
+   defecto, como antes.
+
+`MAIL_FALLBACK` (ids separados por comas) sustituye los puntos 2 a 4 si hace falta otro orden. La cadena se congela al
+aceptar el envío (`authority.fallbacks`). Si la cuenta principal desaparece o cambia, el trabajo pasa a la siguiente
+cuenta congelada y nunca a la que la sustituyó. La autoridad sigue siendo inmutable: la cuenta que envió de verdad se
+guarda en `forms_jobs.sent_via` (migración `0010`), y de ahí la leen el detalle de Formularios y el contador de 24 h.
+
+Con cadena, Drive usa la ruta `drive`, luego la cuenta de avisos si es Gmail y, si no, `FORMS_GMAIL_DEFAULT` (la cuenta
+de archivos compartida, sansoulsend).
+
+| Resultado | Cloudflare (binding) | Resend |
+| --- | --- | --- |
+| Enviado | `{ messageId }` | 200 con `id` |
+| Reintento (pasa a la siguiente) | `E_RATE_LIMIT_EXCEEDED`, `E_DAILY_LIMIT_EXCEEDED`, `E_EMAIL_SENDING_NOT_READY` | 429 (`daily_quota_exceeded`, `monthly_quota_exceeded`, `rate_limit_exceeded`), 409 `concurrent_idempotent_requests` |
+| Configuración (pasa a la siguiente) | remitente o dominio sin activar, destinatario no verificado o suprimido, cuenta suspendida, validación, `E_DELIVERY_FAILED` | 401/403, otros 4xx |
+| Ambiguo (retenido) | `E_INTERNAL_SERVER_ERROR`, error sin código | red, 5xx |
+
+Resend recibe el id del trabajo como `Idempotency-Key`: un reintento del mismo trabajo en 24 h no duplica el correo.
+
+### Puesta en marcha: `sh do new --only cloudflare,mail --apply`
+
+- Activa Cloudflare Email Sending en la zona del proyecto con un token de cuenta que dura una hora y se borra al
+  terminar. Cloudflare añade solo `cf-bounce.<dominio>` (MX y SPF) y `cf-bounce._domainkey`, y `_dmarc` solo si no
+  existe. No toca el MX ni el SPF de la raíz, así que convive con Email Routing, Brevo, SMTP2GO y Resend.
+- Escribe `MAIL_CLOUDFLARE: formularios@<dominio>` en `params.worker_vars` de `hugo.yml`.
+- Compara los destinatarios de los formularios (`worker/forms.generated.js`) con las direcciones verificadas de la
+  cuenta. Los que faltan reciben por la cuenta compartida. Con `--verify-mails`, Cloudflare les envía su correo de
+  verificación. Es un correo al cliente, así que solo se hace con su permiso.
+- Crea en Resend una clave `sending_access` limitada a `sends.seacomoseo.com` y la guarda en el secreto `MAIL_SHARED`
+  del Worker (`--rotate` la renueva y borra la anterior). Necesita `resend-seacomoseo.env` (`RESEND_API_KEY` con
+  acceso completo) en los secretos de los agentes.
+- Sin la zona en la cuenta del proyecto, solo prepara la cuenta compartida.
+
+Límites (30/11/2026): Cloudflare Email Sending está en beta. Las cuentas nuevas empiezan con un tope diario prudente
+que va subiendo, sin cifra publicada. Los envíos a direcciones verificadas son gratis y no cuentan para la cuota.
+Workers Paid incluye 3.000 envíos al mes a cualquier destinatario. Resend Free da 3.000 al mes con un máximo de 100 al
+día, y Pro (20 $/mes) 50.000 al mes sin tope diario. Ambos aceptan 10 peticiones por segundo por equipo.
 
 ## Envío y estados
 
@@ -184,7 +243,7 @@ salen del panel de cada proveedor tras dar de alta el dominio.
 
 ## Pruebas
 
-`pnpm run test:forms` incluye `mail/test/mail.test.js`: Brevo y SMTP2GO falsos,
+`pnpm run test:forms` incluye `mail/test/mail.test.js`: Brevo, SMTP2GO, Resend y el binding de Cloudflare falsos, la cadena de respaldo,
 un servidor SMTP en memoria detrás de un `connect()` como el de
 `cloudflare:sockets`, reparto, deriva de autoridad, envío sin cuenta, archivos y
 relé. No envía correos reales.

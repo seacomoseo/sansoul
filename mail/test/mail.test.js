@@ -10,6 +10,22 @@ const PUSH = 'gho_pushAccessToken0000000000000000000'
 const KEY = Buffer.alloc(32, 9).toString('base64url')
 const BREVO_KEY = 'xkeysib-local-test-key-not-a-secret'
 const SMTP2GO_KEY = 'api-local-test-key-not-a-secret'
+const RESEND_KEY = 're_local_test_key_not_a_secret'
+
+// Cloudflare `send_email` binding: records messages; `mode` answers like the
+// real binding (an Error with a string code), per recipient when a function.
+function createFakeBinding () {
+  const state = { sent: [], mode: 'ok' }
+  return {
+    state,
+    async send (message) {
+      const mode = typeof state.mode === 'function' ? state.mode(message) : state.mode
+      if (mode !== 'ok') throw Object.assign(new Error(mode), { code: mode })
+      state.sent.push(message)
+      return { messageId: `cf-${state.sent.length}@example.test` }
+    }
+  }
+}
 
 let bindings
 let google
@@ -24,7 +40,7 @@ const contactFields = [['Nombre', 'Ana'], ['Email', 'visitor@example.org'], ['Me
 
 // Brevo and SMTP2GO endpoints; everything else goes to the fake Google.
 function createFakeProviders () {
-  const state = { brevo: [], smtp2go: [], brevoMode: 'ok', smtp2goMode: 'ok' }
+  const state = { brevo: [], smtp2go: [], resend: [], brevoMode: 'ok', smtp2goMode: 'ok', resendMode: 'ok' }
   const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } })
   async function fetch (url, init = {}) {
     const href = String(url)
@@ -43,6 +59,13 @@ function createFakeProviders () {
       if (init.headers['X-Smtp2go-Api-Key'] !== SMTP2GO_KEY) return json({ data: { error: 'auth' } }, 401)
       state.smtp2go.push(JSON.parse(init.body))
       return json({ data: { succeeded: 1, failed: 0, failures: [], email_id: `s2g-${state.smtp2go.length}` } })
+    }
+    if (href === 'https://api.resend.com/emails') {
+      if (state.resendMode === '429') return json({ name: 'daily_quota_exceeded', message: 'quota' }, 429)
+      if (state.resendMode === '500') return json({ name: 'application_error' }, 500)
+      if (init.headers.authorization !== `Bearer ${RESEND_KEY}`) return json({ name: 'validation_error', message: 'API key is invalid' }, 401)
+      state.resend.push({ body: JSON.parse(init.body), idempotency: init.headers['Idempotency-Key'] })
+      return json({ id: `re-${state.resend.length}` })
     }
     return google.fetch(url, init)
   }
@@ -165,8 +188,8 @@ const call = async (path, { method = 'GET', auth = `GitHub ${PUSH}`, json, panel
   return { status: response.status, body: await response.json() }
 }
 const release = (id, channel = 'owner') => call(`jobs/${id}:${channel}/release`, { method: 'POST', panel: 'forms' })
-const jobs = async id => (await bindings.db.prepare('SELECT channel, state, last_error, authority FROM forms_jobs WHERE submission_id = ? ORDER BY channel').bind(id).all()).results
-  .map(row => ({ ...row, authority: JSON.parse(row.authority) }))
+const jobs = async id => (await bindings.db.prepare('SELECT channel, state, last_error, authority, sent_via FROM forms_jobs WHERE submission_id = ? ORDER BY channel').bind(id).all()).results
+  .map(row => ({ ...row, authority: JSON.parse(row.authority), via: row.sent_via ? JSON.parse(row.sent_via) : null }))
 const owner = async id => (await jobs(id)).find(row => row.channel === 'owner')
 const brevoAccount = (extra = {}) => ({ provider: 'brevo', id: 'brevo', sender: 'web@example.test', senderName: 'Web Brevo', secret: BREVO_KEY, ...extra })
 const smtpAccount = (extra = {}) => ({ provider: 'smtp', id: 'smtp', sender: 'web@example.test', host: 'smtp.example.test', port: 587, username: 'user@example.test', secret: 'smtp-pass', ...extra })
@@ -576,5 +599,116 @@ describe('Worker secrets and the OAuth relay', () => {
     assert.equal(target.origin + target.pathname, 'https://shop.example.test/api/forms/admin/google/callback')
     assert.equal(target.searchParams.get('code'), 'abc')
     assert.equal(target.searchParams.get('state'), params.get('state'))
+  })
+})
+
+describe('fallback chain (14.32)', () => {
+  const shared = { seacomoseo: { provider: 'resend', sender: 'formularios@sends.example.test', sender_name: 'Web', api_key: RESEND_KEY } }
+  let binding
+  beforeEach(() => {
+    binding = createFakeBinding()
+    Object.assign(env, { MAIL_CLOUDFLARE: 'formularios@example.test', MAIL_SEND: binding, MAIL_SHARED: JSON.stringify(shared) })
+  })
+
+  test('Cloudflare sends first; an unverified visitor goes through the shared Resend account', async () => {
+    binding.state.mode = message => message.to.includes('visitor@example.org') ? 'E_RECIPIENT_PLAN_RESTRICTED' : 'ok'
+    const id = await send(contactFields, { page: '/es/contacto/', form: 'form-contacto' })
+    const rows = await jobs(id)
+    const ownerJob = rows.find(row => row.channel === 'owner')
+    const visitorJob = rows.find(row => row.channel === 'confirmation')
+    assert.deepEqual([ownerJob.state, ownerJob.authority.provider, ownerJob.authority.ref], ['sent', 'cloudflare', 'cloudflare'])
+    assert.deepEqual(ownerJob.authority.fallbacks.map(item => item.ref), ['seacomoseo', 'main'])
+    assert.deepEqual(binding.state.sent[0].to, ['owner@example.test'])
+    assert.equal(binding.state.sent[0].replyTo, 'visitor@example.org')
+    assert.deepEqual(binding.state.sent[0].from, { email: 'formularios@example.test', name: 'Web Ejemplo' })
+    assert.deepEqual([visitorJob.state, visitorJob.authority.provider, visitorJob.via.provider, visitorJob.via.ref], ['sent', 'cloudflare', 'resend', 'seacomoseo'])
+    assert.deepEqual(visitorJob.via.failover, [{ ref: 'cloudflare', error: 'cloudflare_recipient_plan_restricted' }])
+    assert.equal(ownerJob.via, null)
+    const mail = providers.state.resend[0]
+    assert.deepEqual(mail.body.to, ['visitor@example.org'])
+    assert.equal(mail.body.from, '"Web" <formularios@sends.example.test>')
+    assert.equal(mail.idempotency, `${id}.confirmation`)
+    assert.equal(google.state.sent.length, 0)
+  })
+
+  test('the client account wins; when it fails for sure the chain sends, an ambiguous answer never moves on', async () => {
+    await call('accounts', { method: 'POST', json: brevoAccount() })
+    await call('routes', { method: 'POST', json: { routes: { default: 'brevo' } } })
+    const ok = await send([['Email', 'v@example.org']], { page: '/es/', form: 'form-footer' })
+    assert.deepEqual([(await owner(ok)).state, (await owner(ok)).authority.provider], ['sent', 'brevo'])
+    assert.equal(binding.state.sent.length, 0)
+
+    providers.state.brevoKey = 'xkeysib-revoked'
+    const revoked = await send([['Email', 'v@example.org']], { page: '/es/', form: 'form-footer' })
+    const moved = await owner(revoked)
+    assert.deepEqual([moved.state, moved.via.provider, moved.via.failover[0]], ['sent', 'cloudflare', { ref: 'brevo', error: 'brevo_unauthorized' }])
+
+    providers.state.brevoMode = '503'
+    const ambiguous = await send([['Email', 'v@example.org']], { page: '/es/', form: 'form-footer' })
+    assert.deepEqual([(await owner(ambiguous)).state, (await owner(ambiguous)).last_error, (await owner(ambiguous)).authority.provider], ['held', 'brevo_send_ambiguous_503', 'brevo'])
+    assert.equal(binding.state.sent.length, 1)
+
+    binding.state.mode = 'E_INTERNAL_SERVER_ERROR'
+    providers.state.brevoMode = 'ok'
+    providers.state.brevoKey = BREVO_KEY
+    await call('routes', { method: 'POST', json: { routes: { default: '' } } })
+    const internal = await send([['Email', 'v@example.org']], { page: '/es/', form: 'form-footer' })
+    assert.deepEqual([(await owner(internal)).state, (await owner(internal)).last_error], ['held', 'cloudflare_send_ambiguous_internal_server_error'])
+    assert.equal(providers.state.resend.length, 0)
+  })
+
+  test('quota on every account retries later from the first one', async () => {
+    binding.state.mode = 'E_DAILY_LIMIT_EXCEEDED'
+    providers.state.resendMode = '429'
+    env.FORMS_GMAIL_DEFAULT = ''
+    const id = await send([['Email', 'v@example.org']], { page: '/es/', form: 'form-footer' })
+    assert.deepEqual([(await owner(id)).state, (await owner(id)).last_error, (await owner(id)).authority.provider], ['pending', 'resend_daily_quota_exceeded', 'cloudflare'])
+    binding.state.mode = 'ok'
+    clock += 3_600_000
+    await dispatchNow()
+    assert.deepEqual([(await owner(id)).state, (await owner(id)).authority.provider], ['sent', 'cloudflare'])
+  })
+
+  test('a deleted client account hands its queued jobs to the frozen chain', async () => {
+    await call('accounts', { method: 'POST', json: brevoAccount() })
+    await call('routes', { method: 'POST', json: { routes: { 'forms.owner': 'brevo' } } })
+    providers.state.brevoMode = '402'
+    const id = await send([['Email', 'v@example.org']], { page: '/es/', form: 'form-footer' })
+    // 402 is a quota retry: the chain already sent it through Cloudflare.
+    assert.deepEqual([(await owner(id)).state, (await owner(id)).via.provider], ['sent', 'cloudflare'])
+
+    binding.state.mode = 'E_RATE_LIMIT_EXCEEDED'
+    providers.state.resendMode = '429'
+    env.FORMS_GMAIL_DEFAULT = ''
+    const queued = await send([['Email', 'v@example.org']], { page: '/es/', form: 'form-footer' })
+    assert.equal((await owner(queued)).state, 'pending')
+    assert.equal((await call('accounts/brevo/delete', { method: 'POST' })).status, 200)
+    binding.state.mode = 'ok'
+    clock += 3_600_000
+    await dispatchNow()
+    const done = await owner(queued)
+    assert.deepEqual([done.state, done.via.provider, done.via.failover[0]], ['sent', 'cloudflare', { ref: 'brevo', error: 'authority_unavailable' }])
+  })
+
+  test('without the binding the Cloudflare account is skipped; Drive stays on FORMS_GMAIL_DEFAULT', async () => {
+    delete env.MAIL_SEND
+    const id = await send([['Email', 'v@example.org']], { page: '/es/', form: 'form-footer' })
+    assert.deepEqual([(await owner(id)).state, (await owner(id)).authority.provider], ['sent', 'resend'])
+    const mailer = createMailer({ fetch: fakeFetch })
+    const drive = await mailer.driveAuthority(env, { provider: 'resend', ref: 'seacomoseo' })
+    assert.deepEqual([drive.provider, drive.ref], ['gmail', 'main'])
+    const summary = await call('summary')
+    const listed = summary.body.accounts.find(account => account.id === 'seacomoseo')
+    assert.deepEqual([listed.provider, listed.source, listed.fallback, listed.shared], ['resend', 'secret', true, true])
+    assert.equal(JSON.stringify(summary.body).includes(RESEND_KEY), false)
+  })
+
+  test('without any chain FORMS_GMAIL_DEFAULT is not a fallback of an explicit route', async () => {
+    for (const name of ['MAIL_CLOUDFLARE', 'MAIL_SEND', 'MAIL_SHARED']) delete env[name]
+    await call('accounts', { method: 'POST', json: brevoAccount() })
+    await call('routes', { method: 'POST', json: { routes: { 'forms.owner': 'brevo' } } })
+    providers.state.brevoMode = '402'
+    const id = await send([['Email', 'v@example.org']], { page: '/es/', form: 'form-footer' })
+    assert.deepEqual([(await owner(id)).state, (await owner(id)).last_error, (await owner(id)).authority.fallbacks], ['pending', 'brevo_quota', undefined])
   })
 })

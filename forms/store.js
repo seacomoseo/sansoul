@@ -130,7 +130,10 @@ export function markSending (db, id, token, now) {
   return fenced(db, 'UPDATE forms_jobs SET sending_at = ?, lease_until = ?, updated_at = ?', [now, now + LEASE_MS, now], id, token)
 }
 
-export function markSent (db, id, token, now, ref) {
+// `via`: the fallback account that actually sent (migration 0010), when it
+// was not the frozen authority. Only that case touches the new column.
+export function markSent (db, id, token, now, ref, via = null) {
+  if (via) return fenced(db, "UPDATE forms_jobs SET state = 'sent', provider_ref = ?, sent_via = ?, lease_token = NULL, lease_until = NULL, last_error = NULL, updated_at = ?", [ref, via, now], id, token)
   return fenced(db, "UPDATE forms_jobs SET state = 'sent', provider_ref = ?, lease_token = NULL, lease_until = NULL, last_error = NULL, updated_at = ?", [ref, now], id, token)
 }
 

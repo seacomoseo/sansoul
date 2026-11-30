@@ -62,10 +62,17 @@ export async function purgeFiles (db, kv, submission, now) {
 }
 
 async function deliver ({ env, db, kv, providers, now, job, token, driveTimeoutMs, deadline }) {
-  const authority = JSON.parse(job.authority)
+  const frozen = JSON.parse(job.authority)
+  let authority = frozen
   if (authority.provider === 'pending') return markHeld(db, job.id, token, now(), UNCONFIGURED)
   if (!providers.providers[authority.provider]) return markHeld(db, job.id, token, now(), 'provider_unknown')
-  const drift = await checkAuthority(env, providers, authority)
+  let drift = await checkAuthority(env, providers, authority)
+  // A gone or changed account hands the job to the next account frozen in its
+  // chain (never to whatever account replaced it).
+  while (drift && authority.fallbacks?.length) {
+    authority = providers.promote(authority, drift)
+    drift = providers.providers[authority.provider] ? await checkAuthority(env, providers, authority) : 'provider_unknown'
+  }
   if (drift) return markHeld(db, job.id, token, now(), drift)
 
   const submission = await loadSubmission(db, job.submission_id)
@@ -119,7 +126,9 @@ async function deliver ({ env, db, kv, providers, now, job, token, driveTimeoutM
         sendingMarked = true
       }
     })
-    if (!await markSent(db, job.id, token, now(), result.ref)) console.error('forms_lease_lost_after_send', job.id)
+    const sentWith = result.authority || authority
+    const via = sentWith === frozen ? null : JSON.stringify({ provider: sentWith.provider, ref: sentWith.ref, account: sentWith.account, failover: sentWith.failover || [] })
+    if (!await markSent(db, job.id, token, now(), result.ref, via)) console.error('forms_lease_lost_after_send', job.id)
     if (isOwner && !resend && !inPanel) await purgeFiles(db, kv, submission, now)
     return true
   } catch (error) {

@@ -6,13 +6,24 @@
 // key or password encrypted with FORMS_GRANT_KEY, or in the `MAIL_ACCOUNTS`
 // secret. Every account shares one id namespace; a secret entry wins over a
 // D1 row with the same id and is read-only in the panel.
+//
+// Fallback chain (14.32): when the account a kind resolves to cannot send, the
+// job moves to the next account of its chain. The chain is MAIL_FALLBACK (ids,
+// comma separated) or, by default, the Cloudflare account of the Worker
+// (MAIL_CLOUDFLARE = sender address, `send_email` binding MAIL_SEND), then the
+// shared accounts of the MAIL_SHARED secret (same shape as MAIL_ACCOUNTS) and
+// the MAIL_ACCOUNTS entries marked `"fallback": true`. With a chain,
+// FORMS_GMAIL_DEFAULT closes it; without one it stays the last default.
 import { FormsError, sha256Hex } from '../forms/http.js'
 import { validAddress } from '../forms/mime.js'
 import { decryptSecret, encryptSecret, googleConfigured, grantKeyConfigured, listGrants } from '../forms/grants.js'
 import { DEFAULT_ROUTE, DRIVE_KIND, isMailKind } from './kinds.js'
 
 export const ACCOUNT_ID = /^[A-Za-z0-9_.-]{1,64}$/
-export const MAIL_PROVIDERS = Object.freeze(['brevo', 'smtp2go', 'smtp'])
+export const MAIL_PROVIDERS = Object.freeze(['brevo', 'smtp2go', 'smtp', 'resend', 'cloudflare'])
+// Providers that send without a stored credential (a Worker binding).
+export const SECRETLESS = new Set(['cloudflare'])
+export const CLOUDFLARE_ACCOUNT = 'cloudflare'
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file'
 const LINE = /^[^\r\n\0]*$/
 
@@ -56,7 +67,7 @@ export function normalizeAccount (input, { requireSecret = true } = {}) {
   const secret = input.secret ?? input.api_key ?? input.apiKey ?? input.password
   if (secret !== undefined && secret !== null && secret !== '') {
     if (typeof secret !== 'string' || secret.length > 500 || !LINE.test(secret)) fail('mail_secret_invalid')
-  } else if (requireSecret) fail('mail_secret_required')
+  } else if (requireSecret && !SECRETLESS.has(provider)) fail('mail_secret_required')
   return { provider, sender, senderName, label, settings, secret: secret || '' }
 }
 
@@ -66,17 +77,34 @@ export async function accountFingerprint ({ provider, sender, settings = {} }) {
   return (await sha256Hex([provider, sender.toLowerCase(), settings.host || '', settings.username || ''].join('\n'))).slice(0, 32)
 }
 
-function secretAccounts (env) {
-  const accounts = new Map()
-  for (const [id, value] of Object.entries(parseJson(env.MAIL_ACCOUNTS))) {
+function secretEntries (accounts, json, shared) {
+  for (const [id, value] of Object.entries(parseJson(json))) {
     if (!ACCOUNT_ID.test(id)) continue
     try {
-      accounts.set(id, { id, ...normalizeAccount(value), source: 'secret' })
+      accounts.set(id, { id, ...normalizeAccount(value), source: 'secret', fallback: shared || value.fallback === true, ...(shared ? { shared: true } : {}) })
     } catch {
       console.error('mail_secret_account_invalid', id)
     }
   }
+}
+
+// Read-only accounts of the Worker: its Cloudflare sender, the shared ones and
+// MAIL_ACCOUNTS (which wins on the same id).
+function secretAccounts (env) {
+  const accounts = new Map()
+  const sender = String(env.MAIL_CLOUDFLARE || '').trim().toLowerCase()
+  if (sender && validAddress(sender)) {
+    accounts.set(CLOUDFLARE_ACCOUNT, { id: CLOUDFLARE_ACCOUNT, provider: 'cloudflare', sender, senderName: '', label: '', settings: {}, secret: '', source: 'secret', fallback: true })
+  }
+  secretEntries(accounts, env.MAIL_SHARED, true)
+  secretEntries(accounts, env.MAIL_ACCOUNTS, false)
   return accounts
+}
+
+// Ids of the fallback chain, in order (see the header).
+export function fallbackIds (env) {
+  if (env.MAIL_FALLBACK) return [...new Set(String(env.MAIL_FALLBACK).split(',').map(id => id.trim()).filter(id => ACCOUNT_ID.test(id)))]
+  return [...secretAccounts(env).values()].filter(account => account.fallback).map(account => account.id)
 }
 
 function gmailSecretRefs (env) {
@@ -143,7 +171,7 @@ const publicSettings = settings => settings.host ? { host: settings.host, port: 
 export async function listAccounts (env) {
   const list = new Map()
   for (const account of secretAccounts(env).values()) {
-    list.set(account.id, { id: account.id, provider: account.provider, sender: account.sender, senderName: account.senderName, displayName: account.id, label: account.label, settings: publicSettings(account.settings), source: 'secret' })
+    list.set(account.id, { id: account.id, provider: account.provider, sender: account.sender, senderName: account.senderName, displayName: account.id, label: account.label, settings: publicSettings(account.settings), source: 'secret', ...(account.fallback ? { fallback: true } : {}), ...(account.shared ? { shared: true } : {}) })
   }
   for (const [ref, account] of gmailSecretRefs(env)) {
     if (!list.has(ref)) list.set(ref, { id: ref, provider: 'gmail', sender: account, senderName: '', displayName: ref, label: '', settings: {}, source: 'secret', drive: null })
@@ -268,12 +296,24 @@ export async function adoptDefault (env, id, now) {
 // `form.account`), the kind's route, a Worker variable for that feature
 // (`fallback`: COMMERCE_NOTIFY_ACCOUNT), the default route, then the legacy
 // FORMS_GMAIL_DEFAULT. Returns { id, source } or null.
-export async function resolveAccountId (env, kind, { account = '', fallback = '', routes } = {}) {
+export async function resolveAccountId (env, kind, options = {}) {
+  return (await resolveAccountChain(env, kind, options))[0] || null
+}
+
+// Every candidate for one kind of mail, in order: the explicit choice (form,
+// kind route, feature variable or default route), then the fallback chain and
+// FORMS_GMAIL_DEFAULT. Availability is checked by the caller.
+export async function resolveAccountChain (env, kind, { account = '', fallback = '', routes } = {}) {
   routes ||= await loadRoutes(env)
-  if (account) return { id: account, source: 'form' }
-  if (routes[kind]) return { id: routes[kind], source: 'route' }
-  if (fallback) return { id: fallback, source: 'variable' }
-  if (routes[DEFAULT_ROUTE]) return { id: routes[DEFAULT_ROUTE], source: 'default' }
-  if (env.FORMS_GMAIL_DEFAULT) return { id: env.FORMS_GMAIL_DEFAULT, source: 'variable' }
-  return null
+  const chain = []
+  const add = (id, source) => { if (id && !chain.some(item => item.id === id)) chain.push({ id, source }) }
+  if (account) add(account, 'form')
+  else if (routes[kind]) add(routes[kind], 'route')
+  else if (fallback) add(fallback, 'variable')
+  else if (routes[DEFAULT_ROUTE]) add(routes[DEFAULT_ROUTE], 'default')
+  const fallbacks = fallbackIds(env)
+  for (const id of fallbacks) add(id, 'fallback')
+  // Without a chain FORMS_GMAIL_DEFAULT is only the last default (as before 14.32).
+  if (env.FORMS_GMAIL_DEFAULT && (fallbacks.length || !chain.length)) add(env.FORMS_GMAIL_DEFAULT, 'variable')
+  return chain
 }

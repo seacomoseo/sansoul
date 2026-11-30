@@ -11,7 +11,7 @@ function pageLang () {
   return value.toLowerCase().startsWith('es') ? 'es' : 'en'
 }
 const lang = pageLang()
-const PROVIDERS = { gmail: 'Gmail', brevo: 'Brevo', smtp2go: 'SMTP2GO', smtp: 'SMTP' }
+const PROVIDERS = { gmail: 'Gmail', brevo: 'Brevo', smtp2go: 'SMTP2GO', resend: 'Resend', smtp: 'SMTP', cloudflare: 'Cloudflare' }
 const T = {
   es: {
     title: 'Correo',
@@ -31,6 +31,8 @@ const T = {
     cancel: 'Cancelar',
     save: 'Guardar',
     secret: 'Secreto del Worker (solo lectura)',
+    fallback: 'Respaldo automático',
+    fallbackHint: 'Si la cuenta elegida no puede enviar un correo, se envía solo con las cuentas de respaldo, en este orden.',
     sent24h: n => `${n} ${n === 1 ? 'correo' : 'correos'} en 24 h`,
     lastTest: ok => ok ? 'Última prueba correcta' : 'Última prueba fallida',
     testOk: to => `Prueba enviada a ${to}. Revisa la bandeja (y el spam).`,
@@ -52,6 +54,7 @@ const T = {
     help: {
       brevo: 'Brevo → SMTP y API → Claves API → Generar. El remitente debe ser un remitente o dominio verificado en Brevo.',
       smtp2go: 'SMTP2GO → Sending → API Keys → Add API Key (permiso «Emails»). El remitente debe estar verificado en Sender Domains.',
+      resend: 'Resend → API Keys → Create API Key (permiso «Sending access»). El remitente debe ser de un dominio verificado en Domains.',
       smtp: 'Servidor de envío de tu proveedor de correo. Puerto 587 (STARTTLS) o 465 (TLS); el 25 no está permitido.',
       dns: 'Para que los correos no vayan a spam, verifica tu dominio en el proveedor (registros SPF y DKIM que te indique). Con Gmail no hace falta.'
     },
@@ -73,7 +76,7 @@ const T = {
     none: '— Ninguna —',
     variableDefault: id => `${id} (variable del Worker FORMS_GMAIL_DEFAULT)`,
     effective: (id, source) => id ? `En uso: ${id}${source ? ` (${source})` : ''}` : 'En uso: ninguna',
-    sources: { route: 'elegida aquí', default: 'por defecto', variable: 'variable del Worker', form: 'formulario', 'forms.owner': 'la de avisos de formularios' },
+    sources: { fallback: 'respaldo automático', route: 'elegida aquí', default: 'por defecto', variable: 'variable del Worker', form: 'formulario', 'forms.owner': 'la de avisos de formularios' },
     routesSaved: 'Reparto guardado.',
     hold: 'Envío desactivado en este entorno: los formularios se guardan, pero no se manda ningún correo.',
     unconfigured: n => `${n} ${n === 1 ? 'aviso espera' : 'avisos esperan'} a que haya una cuenta de correo.`,
@@ -107,6 +110,8 @@ const T = {
     cancel: 'Cancel',
     save: 'Save',
     secret: 'Worker secret (read-only)',
+    fallback: 'Automatic fallback',
+    fallbackHint: 'When the chosen account cannot send a mail, the fallback accounts send it automatically, in this order.',
     sent24h: n => `${n} ${n === 1 ? 'mail' : 'mails'} in 24 h`,
     lastTest: ok => ok ? 'Last test passed' : 'Last test failed',
     testOk: to => `Test sent to ${to}. Check the inbox (and spam).`,
@@ -128,6 +133,7 @@ const T = {
     help: {
       brevo: 'Brevo → SMTP & API → API keys → Generate. The sender must be a verified sender or domain in Brevo.',
       smtp2go: 'SMTP2GO → Sending → API Keys → Add API Key ("Emails" permission). The sender must be verified in Sender Domains.',
+      resend: 'Resend → API Keys → Create API Key ("Sending access" permission). The sender must belong to a domain verified in Domains.',
       smtp: 'Your mail provider\'s submission server. Port 587 (STARTTLS) or 465 (TLS); port 25 is not allowed.',
       dns: 'To keep mail out of spam, verify your domain with the provider (the SPF and DKIM records it gives you). Gmail does not need it.'
     },
@@ -149,7 +155,7 @@ const T = {
     none: '— None —',
     variableDefault: id => `${id} (Worker variable FORMS_GMAIL_DEFAULT)`,
     effective: (id, source) => id ? `In use: ${id}${source ? ` (${source})` : ''}` : 'In use: none',
-    sources: { route: 'chosen here', default: 'default', variable: 'Worker variable', form: 'form', 'forms.owner': 'the form notices one' },
+    sources: { fallback: 'automatic fallback', route: 'chosen here', default: 'default', variable: 'Worker variable', form: 'form', 'forms.owner': 'the form notices one' },
     routesSaved: 'Routing saved.',
     hold: 'Sending is off in this environment: forms are stored, but no mail is sent.',
     unconfigured: n => `${n} ${n === 1 ? 'notice is' : 'notices are'} waiting for a mail account.`,
@@ -280,7 +286,7 @@ function accountCard (account) {
   const tested = account.testedAt ? h('span', { class: `chip ${account.testError ? 'chip-failed' : 'chip-sent'}`, title: account.testError || undefined }, T.lastTest(!account.testError)) : null
   const testing = state.testing?.id === account.id
   return h('div', { class: 'card' },
-    h('div', { class: 'card-head' }, h('strong', {}, accountName(account)), account.source === 'secret' ? h('span', { class: 'chip' }, T.secret) : tested),
+    h('div', { class: 'card-head' }, h('strong', {}, accountName(account)), account.source === 'secret' ? h('span', { class: 'chip', title: account.fallback ? T.secret : undefined }, account.fallback ? T.fallback : T.secret) : tested),
     h('p', { class: 'muted small' }, meta),
     account.label ? h('p', { class: 'small' }, account.label) : null,
     testing
@@ -328,7 +334,7 @@ function accountsSection () {
   const s = state.summary
   const adders = [
     s.google.configured ? h('button', { type: 'button', class: 'button', disabled: state.busy, onclick: () => connectGmail(newGmailRef()) }, icon('mail'), T.connectGmail) : null,
-    ...['brevo', 'smtp2go', 'smtp'].map(provider => h('button', { type: 'button', class: 'button', disabled: state.busy || !s.grantKey, onclick: () => { state.editing = { provider, isNew: true }; render() } }, icon('add'), PROVIDERS[provider]))
+    ...['brevo', 'smtp2go', 'resend', 'smtp'].map(provider => h('button', { type: 'button', class: 'button', disabled: state.busy || !s.grantKey, onclick: () => { state.editing = { provider, isNew: true }; render() } }, icon('add'), PROVIDERS[provider]))
   ]
   return h('section', {},
     h('h3', {}, T.accounts),
@@ -373,6 +379,7 @@ function routingSection () {
     // The Worker variable often names an account that is already listed (the secret one):
     // offering it twice (variable and account) only confuses, so the account stands for it.
     field(T.defaultAccount, h('select', { class: 'select', onchange: event => { routes.default = event.target.value } }, ...accountOptions(s.accounts, routes.default || (variableListed(s) ? s.variables.FORMS_GMAIL_DEFAULT : ''), variableListed(s) ? null : (s.variables.FORMS_GMAIL_DEFAULT ? T.variableDefault(s.variables.FORMS_GMAIL_DEFAULT) : T.none))), { hint: T.defaultHint }),
+    s.fallbacks?.length ? h('p', { class: 'muted small' }, `${T.fallbackHint} ${s.fallbacks.map(id => accountName(s.accounts.find(account => account.id === id) || { sender: id })).join(' → ')}`) : null,
     h('details', { open: state.advanced, ontoggle: event => { state.advanced = event.target.open } },
       h('summary', {}, T.advanced),
       h('div', { class: 'route-groups' }, sections)),

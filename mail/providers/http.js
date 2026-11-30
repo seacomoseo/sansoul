@@ -1,4 +1,4 @@
-// Brevo and SMTP2GO: transactional mail over HTTPS with an API key.
+// Brevo, SMTP2GO and Resend: transactional mail over HTTPS with an API key.
 //
 // Outcomes follow forms/providers/errors.js: a rejection that provably sent
 // nothing is `retry` (quota, rate, credits) or `fatal` (configuration, invalid
@@ -6,7 +6,7 @@
 // never resent automatically.
 import { base64, validAddress } from '../../forms/mime.js'
 import { DeliveryError } from '../../forms/providers/errors.js'
-import { loadAccount } from '../accounts.js'
+import { SECRETLESS, loadAccount } from '../accounts.js'
 
 // Brevo: 4 MB per attachment and 20 MB per message; SMTP2GO: 50 MB per message
 // (base64 included). Inline attachments are capped far lower by the forms
@@ -14,7 +14,10 @@ import { loadAccount } from '../accounts.js'
 export const PROVIDER_LIMITS = Object.freeze({
   brevo: { file: 4 * 1024 * 1024, total: 14 * 1024 * 1024 },
   smtp2go: { file: 36 * 1024 * 1024, total: 36 * 1024 * 1024 },
-  smtp: { file: 10 * 1024 * 1024, total: 10 * 1024 * 1024 }
+  smtp: { file: 10 * 1024 * 1024, total: 10 * 1024 * 1024 },
+  // Resend: 40 MB per message after base64. Cloudflare: 25 MiB in total.
+  resend: { file: 28 * 1024 * 1024, total: 28 * 1024 * 1024 },
+  cloudflare: { file: 18 * 1024 * 1024, total: 18 * 1024 * 1024 }
 })
 
 // https://developers.brevo.com/reference/send-transac-email
@@ -28,7 +31,7 @@ export async function accountFor (env, authority) {
   const account = await loadAccount(env, authority.ref)
   if (!account || account.provider !== authority.provider) throw new DeliveryError('mail_account_missing', 'fatal')
   if (account.fingerprint !== authority.fingerprint || account.sender !== authority.account) throw new DeliveryError('authority_drift', 'fatal')
-  if (!account.secret) throw new DeliveryError('mail_secret_unreadable', 'fatal')
+  if (!account.secret && !SECRETLESS.has(account.provider)) throw new DeliveryError('mail_secret_unreadable', 'fatal')
   return account
 }
 
@@ -121,6 +124,43 @@ export function createSmtp2goProvider ({ fetch }) {
       if (response.status === 401 || response.status === 403) throw new DeliveryError('smtp2go_unauthorized', 'fatal')
       if (response.status >= 400 && response.status < 500) throw new DeliveryError(`smtp2go_rejected_${response.status}`, 'fatal')
       throw new DeliveryError(`smtp2go_send_ambiguous_${response.status}`, 'ambiguous')
+    }
+  }
+}
+
+// Resend (https://resend.com/docs/api-reference/emails/send-email). The job id
+// travels as Idempotency-Key: a retry of the same job within 24 h is answered
+// with the first result instead of a second email.
+export function createResendProvider ({ fetch }) {
+  return {
+    name: 'resend',
+    async send ({ env, authority, message, signal, beforeSend }) {
+      const account = await accountFor(env, authority)
+      const { to, bcc } = recipients(message, account.sender)
+      checkSize('resend', message.attachments)
+      const name = cleanName(account.senderName || message.fromName)
+      const body = {
+        from: name ? `"${name}" <${account.sender}>` : account.sender,
+        to,
+        ...(bcc.length ? { bcc } : {}),
+        ...(message.replyTo && validAddress(message.replyTo) ? { reply_to: message.replyTo } : {}),
+        subject: message.subject,
+        html: message.html,
+        text: message.text,
+        headers: { 'X-SanSoul-Id': message.messageId },
+        ...(message.attachments?.length ? { attachments: message.attachments.map(file => ({ filename: file.name, content: encode(file.bytes), content_type: file.type || 'application/octet-stream' })) } : {})
+      }
+      await beforeSend()
+      const headers = { authorization: `Bearer ${account.secret}`, ...(message.messageId ? { 'Idempotency-Key': String(message.messageId).slice(0, 256) } : {}) }
+      const { response, data } = await post(fetch, 'https://api.resend.com/emails', headers, body, signal, 'resend')
+      if (response.ok && typeof data.id === 'string') return { ref: data.id.slice(0, 200) }
+      if (response.ok) throw new DeliveryError('resend_send_ambiguous', 'ambiguous')
+      const reason = String(data?.name || '').replace(/[^a-z_]/g, '').slice(0, 40)
+      // Daily or monthly quota, rate limit, or the same key still in flight: nothing was sent.
+      if (response.status === 429 || (response.status === 409 && reason === 'concurrent_idempotent_requests')) throw new DeliveryError(`resend_${reason || 'rate_limited'}`, 'retry')
+      if (response.status === 401 || response.status === 403) throw new DeliveryError(`resend_unauthorized${reason ? `_${reason}` : ''}`, 'fatal')
+      if (response.status >= 400 && response.status < 500) throw new DeliveryError(`resend_rejected_${response.status}${reason ? `_${reason}` : ''}`, 'fatal')
+      throw new DeliveryError(`resend_send_ambiguous_${response.status}`, 'ambiguous')
     }
   }
 }

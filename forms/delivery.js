@@ -86,7 +86,7 @@ export async function resolveRelease ({ env, mailer, channel, stored, submission
   const spec = { account: stored.choice ?? findSpec(manifest, submission.page, id)?.account ?? '', id: stored.files?.label || id }
   const authority = await channelAuthority({ env, mailer, channel, spec, routes })
   if (authority.provider === 'pending' || authority.provider === 'hold') return null
-  const { provider, kind, choice, files, ref, account, fingerprint, senderName, ...content } = stored
+  const { provider, kind, choice, files, ref, account, fingerprint, senderName, fallbacks, failover, ...content } = stored
   const storage = resend ? { mode: 'resend' } : channel === 'owner' ? await filesPlan({ env, mailer, authority, files: submission.files, manifest, spec, routes }) : null
   const fromName = resend || provider === 'brevo' ? env.FORMS_SENDER_NAME || manifest.site : senderName
   return { ...content, senderName: fromName, ...authority, ...(storage ? { files: storage } : {}) }
