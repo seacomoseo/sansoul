@@ -44,3 +44,26 @@ export async function purgeExpiredDeliveryDetails (db, retentionDays, now, limit
   `).bind(now - retentionDays * 86400, limit).run()
   return { purged: result.meta?.changes || 0 }
 }
+
+// Recovery of unfinished checkouts (14.37): erase the email and Stripe's link
+// `retentionDays` after the row last changed. A reminder still waiting for its delay
+// keeps them until the delay has passed. Runs even with the option off, so turning it
+// off never leaves addresses behind. Bounded per call.
+export const DEFAULT_RECOVERY_RETENTION_DAYS = 30
+export async function purgeRecoveryEmails (db, retentionDays = DEFAULT_RECOVERY_RETENTION_DAYS, now = Math.floor(Date.now() / 1000), limit = 50) {
+  if (!Number.isSafeInteger(retentionDays) || retentionDays <= 0) return { purged: 0 }
+  const cutoff = now - retentionDays * 86400
+  const result = await db.prepare(`
+    UPDATE checkout_recoveries SET
+      email = NULL,
+      recovery_url = NULL,
+      status = CASE WHEN status = 'queued' THEN 'skipped' ELSE status END,
+      skip_reason = CASE WHEN status = 'queued' THEN 'retention' ELSE skip_reason END
+    WHERE order_id IN (
+      SELECT order_id FROM checkout_recoveries INDEXED BY checkout_recoveries_retention
+      WHERE email IS NOT NULL AND updated_at < ? AND (status <> 'queued' OR updated_at + delay_seconds < ?)
+      LIMIT ?
+    )
+  `).bind(cutoff, cutoff, limit).run()
+  return { purged: result.meta?.changes || 0 }
+}

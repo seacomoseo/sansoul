@@ -217,6 +217,21 @@ export function paymentStatements (db, order, target, now, eventId = null) {
         AND EXISTS (SELECT 1 FROM orders WHERE id = ? AND payment_status = ?)
         ${eventGuard}
     `).bind(target.state === 'expired' ? 'expired' : 'released', now, order.id, order.id, target.state, ...eventArgs))
+    // Recovery (14.37): only a buyer who ticked the box has a row. The first expiry
+    // stores Stripe's link and queues one reminder (unique key), after the delay.
+    if (target.state === 'expired' && snapshot.recovery && target.recovery?.url) {
+      const eventKey = `${order.id}:buyer.recovery`
+      statements.push(db.prepare(`
+        UPDATE checkout_recoveries SET status = 'queued', recovery_url = ?, recovery_expires_at = ?, updated_at = ?
+        WHERE order_id = ? AND status = 'waiting' AND email IS NOT NULL
+          AND EXISTS (SELECT 1 FROM orders WHERE id = ? AND payment_status = 'expired')${eventGuard}
+      `).bind(target.recovery.url, Number.isSafeInteger(target.recovery.expiresAt) ? target.recovery.expiresAt : null, now, order.id, order.id, ...eventArgs))
+      statements.push(db.prepare(`
+        INSERT OR IGNORE INTO outbox (event_key, order_id, event_type, payload_json, status, attempts, next_attempt_at, created_at, updated_at)
+        SELECT ?, order_id, 'buyer.recovery', ?, 'pending', 0, ? + delay_seconds, ?, ?
+        FROM checkout_recoveries WHERE order_id = ? AND status = 'queued'${eventGuard}
+      `).bind(eventKey, JSON.stringify({ eventKey, orderId: order.id, eventType: 'buyer.recovery' }), now, now, now, order.id, ...eventArgs))
+    }
   } else if (target.state === 'refund') {
     const eventKey = `${order.id}:payment.refund:${refundAmount}`
     statements.push(db.prepare(`

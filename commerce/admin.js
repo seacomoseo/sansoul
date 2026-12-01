@@ -127,7 +127,7 @@ async function unsubscribeContact (request, db, now) {
 
 const ORDER_SCOPES = Object.freeze({ paid: ['paid', 'partially_refunded', 'refunded'], unpaid: ['pending', 'failed', 'expired'] })
 
-async function listOrders (db, url, defaultLimit = 50, withDocuments = false) {
+async function listOrders (db, url, defaultLimit = 50, withDocuments = false, withRecovery = false) {
   const limitText = url.searchParams.get('limit') || String(defaultLimit)
   const limit = Number(limitText)
   if (!/^\d{1,3}$/.test(limitText) || !Number.isInteger(limit) || limit < 1 || limit > 100) throw new CommerceError('invalid_limit')
@@ -158,8 +158,10 @@ async function listOrders (db, url, defaultLimit = 50, withDocuments = false) {
       d.address_line1, d.address_line2, d.locality, d.administrative_area, d.postal_code, d.country_code,
       d.buyer_business_name, d.buyer_tax_id, d.buyer_tax_id_type, d.recipient_phone, d.delivery_notes,
       ${withDocuments ? 's.sent_at' : 'NULL'} AS documents_sent_at
+      ${withRecovery ? ', r.order_id AS recovery_order_id, r.email AS recovery_email, r.consent_at AS recovery_consent_at, r.consent_version AS recovery_consent_version, r.status AS recovery_status, r.skip_reason AS recovery_skip_reason, r.notified_at AS recovery_notified_at' : ''}
     FROM orders o LEFT JOIN order_delivery_details d ON d.order_id = o.id
       ${withDocuments ? 'LEFT JOIN order_documents s ON s.order_id = o.id' : ''}
+      ${withRecovery ? 'LEFT JOIN checkout_recoveries r ON r.order_id = o.id' : ''}
     WHERE (? IS NULL OR o.payment_status = ?) AND (? IS NULL OR o.fulfillment_status = ?)
       ${scope ? `AND o.payment_status IN (${ORDER_SCOPES[scope].map(status => `'${status}'`).join(', ')})` : ''}
       ${withDocuments ? `AND (? IS NULL OR (? = 'sent' AND s.order_id IS NOT NULL)
@@ -176,6 +178,13 @@ async function listOrders (db, url, defaultLimit = 50, withDocuments = false) {
 
 function adminOrder (order, documents = false) {
   const {
+    recovery_order_id: recoveryOrderId,
+    recovery_email: recoveryEmail,
+    recovery_consent_at: recoveryConsentAt,
+    recovery_consent_version: recoveryConsentVersion,
+    recovery_status: recoveryStatus,
+    recovery_skip_reason: recoverySkipReason,
+    recovery_notified_at: recoveryNotifiedAt,
     documents_sent_at: documentsSentAt,
     delivery_source: source,
     buyer_name: name,
@@ -198,6 +207,15 @@ function adminOrder (order, documents = false) {
   return {
     ...rest,
     ...(documents ? { documents_sent_at: documentsSentAt ?? null } : {}),
+    // Recovery (14.37), only when the shop enables it: null when the buyer did not
+    // tick the box; the email is null once the retention job erased it.
+    ...(recoveryOrderId !== undefined
+      ? {
+          recovery: recoveryOrderId
+            ? { email: recoveryEmail ?? null, consent_at: recoveryConsentAt, consent_version: recoveryConsentVersion, status: recoveryStatus, skip_reason: recoverySkipReason ?? null, notified_at: recoveryNotifiedAt ?? null }
+            : null
+        }
+      : {}),
     snapshot: JSON.parse(order.snapshot_json),
     snapshot_json: undefined,
     delivery: source
@@ -465,9 +483,22 @@ async function reconcile (db, env, catalog, now, operation) {
   }, failed ? 503 : 200)
 }
 
+// Test-only Gmail for synthetic fixtures: token, identity and send all succeed.
+const SYNTHETIC_GMAIL_SCOPE = 'https://www.googleapis.com/auth/gmail.send'
+async function syntheticGmail (url) {
+  const href = String(url)
+  if (href.startsWith('https://oauth2.googleapis.com/tokeninfo')) return new Response(JSON.stringify({ email: 'sender@example.invalid', scope: `${SYNTHETIC_GMAIL_SCOPE} openid` }))
+  if (href.startsWith('https://oauth2.googleapis.com/token')) return new Response(JSON.stringify({ access_token: 'synthetic', expires_in: 3600, scope: SYNTHETIC_GMAIL_SCOPE }))
+  if (href.startsWith('https://gmail.googleapis.com/')) return new Response(JSON.stringify({ id: 'synthetic' }))
+  throw new Error('synthetic_mail_unexpected_request')
+}
+
 async function notifierSend (env, item, attempts, db, options) {
   if (isSyntheticTestFixture(env)) {
     if (env.COMMERCE_FAKE_EMAIL_FAIL_FIRST === 'true' && attempts === 1) throw new Error('notifier_unavailable')
+    // Local end-to-end runs (D1 suite, 14.37): the real notice logic over a fake
+    // Gmail, so D1 ends as in production. Nothing leaves the machine.
+    if (env.COMMERCE_FAKE_EMAIL === 'gmail' && hasMailNotifier(env)) return await sendOrderNotice({ env, db, item, site: options.site, catalog: options.catalog, fetch: syntheticGmail })
     return
   }
   if (item.event_type === AUDIENCE_SYNC || item.event_type === AUDIENCE_UNSUBSCRIBE) return await syncAudienceEvent({ env, db, item, catalog: options.catalog, fetch: options.fetch })
@@ -680,9 +711,9 @@ export async function handleAdmin (request, env, catalog) {
 
     if (path === '/api/commerce/admin/orders' && request.method === 'GET') {
       const documents = Boolean(catalog?.orderDocuments)
-      const page = await listOrders(db, url, 50, documents)
+      const page = await listOrders(db, url, 50, documents, Boolean(catalog?.recovery))
       const packaging = packagingByProduct(catalog)
-      return jsonResponse({ orders: page.orders.map(order => adminOrder(order, documents)), next_cursor: page.nextCursor, ...(documents ? { order_documents: true } : {}), ...(packaging ? { packaging } : {}) })
+      return jsonResponse({ orders: page.orders.map(order => adminOrder(order, documents)), next_cursor: page.nextCursor, ...(documents ? { order_documents: true } : {}), ...(catalog?.recovery ? { recovery: true } : {}), ...(packaging ? { packaging } : {}) })
     }
     if (path === '/api/commerce/admin/export.csv' && request.method === 'GET') {
       const page = await listOrders(db, url, 100)

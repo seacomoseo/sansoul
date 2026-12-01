@@ -1653,3 +1653,151 @@ export async function onRequest (context) {
     stage('cleanup')
   }
 })
+
+// Recovery of unfinished checkouts (14.37) end to end on local D1 with every
+// migration: the fake provider stands in for Stripe and the notices run their real
+// logic over a fake Gmail (COMMERCE_FAKE_EMAIL=gmail), so D1 ends as in production.
+test('Pages Functions + local D1: unfinished checkout recovery, with and without the box', { timeout: D1_TEST_TIMEOUT_MS }, async () => {
+  const workspace = mkdtempSync(resolve(process.env.TMPDIR || tmpdir(), 'commerce-d1-recovery-'))
+  let server
+  try {
+    const functionsDir = resolve(workspace, 'functions')
+    const publicDir = resolve(workspace, 'public')
+    const catalogPath = resolve(functionsDir, '_commerce/catalog.generated.js')
+    cpSync(resolve(THEME, '_examples/commerce-backend/functions'), functionsDir, { recursive: true })
+    if (WORKERS) cpSync(resolve(THEME, '_examples/commerce-backend/worker.js'), resolve(workspace, 'worker.js'))
+    symlinkSync(THEME, resolve(workspace, 'core'), 'dir')
+    const databaseName = 'commerce-recovery'
+    const port = await unusedPort()
+    const origin = `http://127.0.0.1:${port}`
+    writeFileSync(resolve(workspace, 'wrangler.toml'), [
+      'name = "commerce-recovery"',
+      'compatibility_date = "2025-12-10"',
+      ...(WORKERS ? ['main = "worker.js"', '[assets]', `directory = "${publicDir}"`, 'binding = "ASSETS"', 'run_worker_first = ["/api/commerce/*"]'] : [`pages_build_output_dir = "${publicDir}"`]),
+      '',
+      '[[d1_databases]]',
+      'binding = "COMMERCE_DB"',
+      `database_name = "${databaseName}"`,
+      'database_id = "00000000-0000-0000-0000-000000000002"',
+      ''
+    ].join('\n'))
+    mkdirSync(publicDir, { recursive: true })
+    mkdirSync(dirname(catalogPath), { recursive: true })
+    const totalsPolicy = {
+      schemaVersion: 2,
+      version: 'd1-recovery-v1',
+      currency: 'eur',
+      minorUnit: 2,
+      destinations: { ES: { tax: { mode: 'inclusive', rateBps: 2100 }, shipping: { amountMinor: 0, tax: { mode: 'exempt', rateBps: 0 } }, excludedPostalPrefixes: [] } }
+    }
+    const catalog = {
+      functionsEnabled: true,
+      schemaVersion: 2,
+      enabled: true,
+      checkout: { approved: false, legalVersion: null, destinationCountries: ['ES'], taxPolicy: null, shippingPolicy: null, totalsPolicy },
+      release: 'd'.repeat(64),
+      origin,
+      currency: 'eur',
+      minorUnit: 2,
+      stockMode: 'finite',
+      products: [{ id: firstId, sku: 'TEST-REC', active: true, quote: false, priceMinor: 2290, names: { es: 'Modelo de prueba' } }],
+      recovery: { version: 'recovery-d1', expiresAfterSeconds: 3600, delaySeconds: 0, retentionDays: 30 }
+    }
+    writeFileSync(catalogPath, `export const catalog = ${JSON.stringify(catalog)}\n`)
+    writeFileSync(resolve(publicDir, '_routes.json'), `${JSON.stringify({ version: 1, include: ['/api/commerce/*'], exclude: [] })}\n`)
+    const { MIGRATIONS } = await import('./migrations.js')
+    for (const name of MIGRATIONS) await runWrangler(['d1', 'execute', databaseName, '--local', '--file', resolve(THEME, `commerce/migrations/${name}`)], workspace)
+    await runWrangler(['d1', 'execute', databaseName, '--local', '--command', `INSERT INTO inventory (product_id, on_hand, updated_at) VALUES ('${firstId}', 5, 1)`], workspace)
+
+    server = startPages([
+      '--port', String(port),
+      '--ip', '127.0.0.1',
+      '--show-interactive-dev-session=false',
+      '--binding', 'COMMERCE_ENV=test',
+      '--binding', 'COMMERCE_PROVIDER=fake',
+      '--binding', 'COMMERCE_TEST_FIXTURE=synthetic-commerce-test',
+      '--binding', `COMMERCE_TEST_ORIGIN=${origin}`,
+      '--binding', `FAKE_WEBHOOK_SECRET=${WEBHOOK_SECRET}`,
+      '--binding', 'COMMERCE_RATE_LIMIT_SALT=local-test-rate-limit-salt-32-bytes',
+      '--binding', `COMMERCE_ADMIN_TOKEN=${ADMIN_TOKEN}`,
+      '--binding', 'COMMERCE_FAKE_EMAIL=gmail',
+      '--binding', 'COMMERCE_NOTIFY_TO=tienda@example.invalid',
+      '--binding', 'FORMS_GMAIL_DEFAULT=sender',
+      '--binding', `FORMS_GMAIL_CREDENTIALS=${JSON.stringify({ sender: { account: 'sender@example.invalid', client_id: 'cid', client_secret: 'csecret', refresh_token: 'rtoken' } })}`
+    ], workspace, publicDir)
+    await waitForRoute(server, `${origin}/api/commerce/checkout`)
+
+    const quote = { policy_version: totalsPolicy.version, total_minor: 2290 }
+    const checkout = async (key, extra = {}) => {
+      const response = await fetch(`${origin}/api/commerce/checkout`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', origin, 'idempotency-key': key },
+        body: JSON.stringify({ items: [{ id: firstId, quantity: 1 }], destination: { country: 'ES', postalCode: '28001' }, quote, locale: 'es', ...extra })
+      })
+      const body = await response.json()
+      assert.equal(response.status, 201, JSON.stringify(body))
+      return body.order_id
+    }
+    let eventNumber = 0
+    const webhook = async (order, object) => {
+      const raw = JSON.stringify({
+        id: `evt_d1recovery${++eventNumber}`,
+        type: 'checkout.session.expired',
+        created: Math.floor(Date.now() / 1000),
+        livemode: false,
+        data: { object: { object: 'checkout.session', id: order.session_id, client_reference_id: order.id, metadata: { commerce_order_id: order.id, purpose: 'order' }, status: 'expired', payment_status: 'unpaid', amount_total: order.amount_total_minor, currency: 'eur', ...object } }
+      })
+      const response = await fetch(`${origin}/api/commerce/webhook`, { method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': await makeStripeSignature(raw, WEBHOOK_SECRET) }, body: raw })
+      assert.equal(response.status, 200, await response.text())
+    }
+    const admin = (path, init = {}) => fetch(`${origin}/api/commerce/admin/${path}`, { ...init, headers: { authorization: `Bearer ${ADMIN_TOKEN}`, ...(init.headers || {}) } })
+    const drain = async () => {
+      for (let turn = 0; turn < 5; turn++) {
+        const result = await (await admin('outbox/dispatch', { method: 'POST' })).json()
+        if (!result.attempted) break
+      }
+    }
+    const recoveryUrl = 'https://buy.stripe.com/r/test_d1recovery'
+    const afterExpiration = { recovery: { enabled: true, allow_promotion_codes: false, url: recoveryUrl, expires_at: Math.floor(Date.now() / 1000) + 30 * 86400 } }
+
+    const consentedId = await checkout('d1-recovery-consent-0001', { recovery_email: 'comprador@example.invalid' })
+    const plainId = await checkout('d1-recovery-plain-00001')
+    const orders = Object.fromEntries((await queryD1(databaseName, `SELECT id, session_id, amount_total_minor, expires_at, created_at FROM orders WHERE id IN ('${consentedId}', '${plainId}')`, workspace)).map(row => [row.id, row]))
+    // The configured hour (plus the creation grace) also bounds the stock hold.
+    assert.ok(orders[consentedId].expires_at - orders[consentedId].created_at <= 3600 + 180)
+    const holds = await queryD1(databaseName, `SELECT expires_at FROM stock_reservations WHERE order_id = '${consentedId}'`, workspace)
+    assert.equal(holds[0].expires_at, orders[consentedId].expires_at)
+    assert.deepEqual(await queryD1(databaseName, 'SELECT order_id, email, status, consent_version FROM checkout_recoveries', workspace),
+      [{ order_id: consentedId, email: 'comprador@example.invalid', status: 'waiting', consent_version: 'recovery-d1' }])
+
+    await webhook(orders[consentedId], { after_expiration: afterExpiration })
+    await webhook(orders[plainId], { after_expiration: afterExpiration, customer_details: { email: 'nadie@example.invalid' } })
+    await drain()
+    const sent = await queryD1(databaseName, 'SELECT order_id, status, recovery_url, notified_at FROM checkout_recoveries', workspace)
+    assert.equal(sent.length, 1)
+    assert.equal(sent[0].status, 'sent')
+    assert.equal(sent[0].recovery_url, recoveryUrl)
+    assert.ok(sent[0].notified_at > 0)
+    const outbox = await queryD1(databaseName, "SELECT order_id, status, attempts FROM outbox WHERE event_type = 'buyer.recovery'", workspace)
+    assert.deepEqual(outbox, [{ order_id: consentedId, status: 'delivered', attempts: 1 }])
+    // Nothing personal about the buyer without the box: no delivery row, no recovery row.
+    assert.equal((await queryD1(databaseName, 'SELECT order_id FROM order_delivery_details', workspace)).length, 0)
+    assert.equal((await queryD1(databaseName, `SELECT payment_status FROM orders WHERE id = '${plainId}'`, workspace))[0].payment_status, 'expired')
+    assert.equal((await queryD1(databaseName, `SELECT status FROM stock_reservations WHERE order_id = '${consentedId}'`, workspace))[0].status, 'expired')
+
+    // A second expiry (the recovered session expiring too) sends nothing more.
+    await webhook(orders[consentedId], { id: 'cs_test_d1recoveredagain', recovered_from: orders[consentedId].session_id, after_expiration: afterExpiration })
+    await drain()
+    assert.equal((await queryD1(databaseName, "SELECT COUNT(*) AS n FROM outbox WHERE event_type = 'buyer.recovery'", workspace))[0].n, 1)
+    assert.equal((await queryD1(databaseName, `SELECT notified_at FROM checkout_recoveries WHERE order_id = '${consentedId}'`, workspace))[0].notified_at, sent[0].notified_at)
+
+    const list = await (await admin('orders?scope=unpaid')).json()
+    const listed = Object.fromEntries(list.orders.map(order => [order.id, order.recovery]))
+    assert.equal(listed[consentedId].email, 'comprador@example.invalid')
+    assert.equal(listed[consentedId].status, 'sent')
+    assert.equal(listed[plainId], null)
+  } finally {
+    await stopPages(server)
+    rmSync(workspace, { recursive: true, force: true })
+  }
+})

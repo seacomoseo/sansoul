@@ -54,16 +54,27 @@ function parseProducts (root) {
 
 const LOCALES = ['es', 'en', 'de', 'fr', 'it', 'pt']
 
-// Optional checkout keys (no personal data): the page language for Stripe and the
-// emails, and the buyer's choices in the cart.
+// Optional checkout keys: the page language for Stripe and the emails, and the
+// buyer's choices in the cart. The recovery email (14.37) is the only personal datum:
+// sent only while its box is ticked, never stored in the browser.
 function checkoutOptions () {
+  const email = recoveryEmail()
   const locale = (document.documentElement.lang || '').slice(0, 2).toLowerCase()
   return {
     ...(LOCALES.includes(locale) ? { locale } : {}),
     ...(anyChecked(INVOICE_BOX) ? { invoice_requested: true } : {}),
     ...(termsBoxes().length ? { terms_accepted: termsAccepted() } : {}),
-    ...(anyChecked(AUDIENCE_BOX) ? { audience_consent: true } : {})
+    ...(anyChecked(AUDIENCE_BOX) ? { audience_consent: true } : {}),
+    ...(email ? { recovery_email: email } : {})
   }
+}
+
+const RECOVERY_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+// The address typed in any copy of the field (drawer or cart page), when the box is ticked.
+function recoveryEmail () {
+  if (!anyChecked(RECOVERY_BOX)) return null
+  const value = boxes(RECOVERY_EMAIL).map(input => input.value.trim()).find(Boolean) || ''
+  return value.length <= 254 && RECOVERY_EMAIL_PATTERN.test(value) ? value : null
 }
 
 // The cart drawer and the cart page each render the same boxes, so every copy is
@@ -71,7 +82,9 @@ function checkoutOptions () {
 const TERMS_BOX = '[data-commerce-terms]'
 const INVOICE_BOX = '[data-commerce-invoice-request]'
 const AUDIENCE_BOX = '[data-commerce-audience-consent]'
-const CART_BOXES = [TERMS_BOX, INVOICE_BOX, AUDIENCE_BOX]
+const RECOVERY_BOX = '[data-commerce-recovery-consent]'
+const RECOVERY_EMAIL = '[data-commerce-recovery-email]'
+const CART_BOXES = [TERMS_BOX, INVOICE_BOX, AUDIENCE_BOX, RECOVERY_BOX]
 const boxes = selector => [...document.querySelectorAll(selector)]
 const anyChecked = selector => boxes(selector).some(box => box.checked)
 const termsBoxes = () => boxes(TERMS_BOX)
@@ -374,6 +387,8 @@ export function initCommerce () {
         body: JSON.stringify({ items, destination })
       })
       const result = await response.json().catch(() => ({}))
+      // An attempt Stripe can no longer create starts over with a new key.
+      if (response.status === 409 && result.error === 'checkout_expired') checkoutAttempt = null
       if (!response.ok) {
         const errorKeys = {
           destination_quote_required: 'commerce_quote_required',
@@ -607,6 +622,11 @@ export function initCommerce () {
       return
     }
     const quote = currentQuote.quote
+    if (anyChecked(RECOVERY_BOX) && !recoveryEmail()) {
+      announce('commerce_recovery_email_invalid')
+      boxes(RECOVERY_EMAIL).find(input => input.offsetParent)?.focus()
+      return
+    }
     try {
       // A new destination or quote needs a new idempotency key; identical retries reuse it.
       // The buyer's choices are part of the request identity too.
@@ -648,7 +668,8 @@ export function initCommerce () {
           product_unavailable: 'commerce_unavailable_product',
           checkout_not_approved: 'commerce_checkout_disabled',
           terms_required: 'commerce_terms_required',
-          checkout_in_progress: 'commerce_checkout_in_progress'
+          checkout_in_progress: 'commerce_checkout_in_progress',
+          invalid_recovery_email: 'commerce_recovery_email_invalid'
         }
         throw new Error(errorKeys[result.error] || 'commerce_checkout_failed')
       }
@@ -765,7 +786,19 @@ export function initCommerce () {
     const selector = box && CART_BOXES.find(item => box.matches(item))
     if (!selector) return
     boxes(selector).forEach(other => { other.checked = box.checked })
+    // The recovery box reveals its email field in every copy of the cart.
+    if (selector === RECOVERY_BOX) {
+      document.querySelectorAll('[data-commerce-recovery-field]').forEach(field => { field.hidden = !box.checked })
+      if (box.checked) box.closest('.commerce__options')?.querySelector(RECOVERY_EMAIL)?.focus()
+    }
     render()
+  })
+
+  // Both copies of the recovery email keep the same value.
+  document.addEventListener('input', event => {
+    const input = event.target instanceof HTMLInputElement && event.target.matches(RECOVERY_EMAIL) ? event.target : null
+    if (!input) return
+    boxes(RECOVERY_EMAIL).forEach(other => { if (other !== input) other.value = input.value })
   })
 
   document.addEventListener('change', event => {

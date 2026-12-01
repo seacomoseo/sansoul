@@ -25,7 +25,7 @@ export function createPaymentProvider (env) {
   requireStripeEnvironment(env)
   return {
     name: 'stripe',
-    async createCheckoutSession ({ snapshot, providerIdempotencyKey, catalog }) {
+    async createCheckoutSession ({ snapshot, providerIdempotencyKey, catalog, customerEmail = null }) {
       const totals = snapshot.totals
       if (!totals || totals.totalMinor !== snapshot.totalMinor || totals.currency !== snapshot.currency || !/^[A-Z]{2}$/.test(totals.destination?.country || '')) throw new CommerceError('order_totals_unavailable', 503)
       const form = new URLSearchParams()
@@ -46,6 +46,14 @@ export function createPaymentProvider (env) {
       // Only the quoted country can be entered; postal zones are re-checked by the webhook.
       if (catalog.checkout?.shippingPolicy !== 'not_applicable') form.set('shipping_address_collection[allowed_countries][0]', totals.destination.country)
       // Let Stripe's 24-hour default start at real session creation; retries keep identical parameters.
+      // With abandoned_recovery.expires_after_minutes the snapshot fixes a shorter expiry.
+      if (Number.isSafeInteger(snapshot.sessionExpiresAt)) form.set('expires_at', String(snapshot.sessionExpiresAt))
+      // Recovery (14.37): the buyer consented in the cart. Stripe adds a recovery link
+      // to the expired session; the email (prefilled on Stripe's page) is ours, because
+      // consent_collection[promotions] only exists for US accounts. No promotion codes:
+      // the recovered session must charge exactly the stored total.
+      if (snapshot.recovery) form.set('after_expiration[recovery][enabled]', 'true')
+      if (snapshot.recovery && customerEmail) form.set('customer_email', customerEmail)
       // A proforma (14.11) is charged as one line for its exact total: discounts and
       // free lines cannot be expressed as Checkout line items.
       if (snapshot.quote) {
@@ -167,7 +175,7 @@ function createFakeProvider (env) {
       }
       return { id: refund.id, status: refund.status, amount: refund.amount }
     },
-    async createCheckoutSession ({ snapshot, providerIdempotencyKey, catalog, testFailOnce, testTimeoutAfterCreateOnce, testReturnExpired }) {
+    async createCheckoutSession ({ snapshot, providerIdempotencyKey, catalog, customerEmail = null, testFailOnce, testTimeoutAfterCreateOnce, testReturnExpired }) {
       if (testFailOnce && !failedFakeCreateKeys.has(providerIdempotencyKey)) {
         failedFakeCreateKeys.add(providerIdempotencyKey)
         throw new CommerceError('payment_provider_unavailable', 502)
@@ -182,13 +190,16 @@ function createFakeProvider (env) {
           paymentStatus: 'unpaid',
           sessionStatus: 'open',
           createdAt,
-          expiresAt: createdAt + STRIPE_SESSION_MAX_TTL_SECONDS,
+          expiresAt: Number.isSafeInteger(snapshot.sessionExpiresAt) ? snapshot.sessionExpiresAt : createdAt + STRIPE_SESSION_MAX_TTL_SECONDS,
           paymentIntentId: null,
           clientReferenceId: snapshot.orderId,
           commerceOrderId: snapshot.orderId,
           amountTotal: snapshot.totalMinor,
           currency: snapshot.currency,
-          livemode: false
+          livemode: false,
+          // What the Stripe adapter would send, for tests (not part of the parsed shape).
+          customerEmail: snapshot.recovery ? customerEmail : null,
+          recoveryEnabled: Boolean(snapshot.recovery)
         }
         fakeSessions.set(providerIdempotencyKey, session)
       }
@@ -223,6 +234,11 @@ function createFakeProvider (env) {
       }
     }
   }
+}
+
+// Test-only view of the sessions the fake provider created (no secrets, no network).
+export function fakeSessionFor (orderId) {
+  return Array.from(fakeSessions.values()).find(session => session.clientReferenceId === orderId) || null
 }
 
 function catalogOrigin (env) {

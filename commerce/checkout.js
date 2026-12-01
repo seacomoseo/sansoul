@@ -6,7 +6,7 @@ import { hmacSha256Hex } from '../payments/signature.js'
 import { createPaymentProvider } from './provider.js'
 import { buyerStatusCookie, resolveBuyerStatusCapability } from './status.js'
 import { requireCheckoutAuthorization } from './approval.js'
-import { CHECKOUT_RECOVERY_TTL_SECONDS, STRIPE_IDEMPOTENCY_RETRY_TTL_SECONDS } from './expiry.js'
+import { CHECKOUT_RECOVERY_TTL_SECONDS, CHECKOUT_SESSION_GRACE_SECONDS, STRIPE_IDEMPOTENCY_RETRY_TTL_SECONDS, STRIPE_SESSION_MAX_TTL_SECONDS, STRIPE_SESSION_MIN_TTL_SECONDS } from './expiry.js'
 import { normalizeCommerceRequest, quoteMatches, quoteOrder } from './quote.js'
 import { publicQuote } from './totals.js'
 
@@ -106,6 +106,21 @@ async function ensureOrder (db, catalog, snapshot) {
   }
 }
 
+// Recovery of unfinished checkouts (14.37): the email of a buyer who ticked the box
+// is kept in its own table, never in the order snapshot, so the retention job can
+// erase it. Retries of the same checkout read it back for identical Stripe params.
+async function recoveryEmailFor (db, snapshot, email, now) {
+  if (!snapshot.recovery) return null
+  if (email) {
+    await db.prepare(`
+      INSERT OR IGNORE INTO checkout_recoveries (order_id, email, locale, consent_version, consent_at, delay_seconds, status, created_at, updated_at)
+      VALUES (?, ?, ?, ?, ?, ?, 'waiting', ?, ?)
+    `).bind(snapshot.orderId, email, snapshot.locale || null, snapshot.recovery.version, snapshot.recovery.acceptedAt, snapshot.recovery.delaySeconds || 0, now, now).run()
+  }
+  const row = await db.prepare('SELECT email FROM checkout_recoveries WHERE order_id = ?').bind(snapshot.orderId).first()
+  return row?.email || null
+}
+
 export async function handleCheckout (request, env, catalog) {
   let buyerCookie
   try {
@@ -117,12 +132,17 @@ export async function handleCheckout (request, env, catalog) {
     const provider = createPaymentProvider(env)
     const { value } = await readJsonBody(request)
     const { items: cart, destination, quote, options } = normalizeCommerceRequest(value, { withQuote: true })
+    if (!catalog.recovery) delete options.recoveryEmail
     const key = readIdempotencyKey(request)
     // Country and displayed quote are part of the request identity: changing either
     // requires a new key, while identical retries replay the stored order. The postal
     // code is left out so this pre-payment hash cannot be brute-forced back to it.
     // Options join the hash only when present, so older storefronts keep their identity.
-    const requestHash = await sha256Hex(JSON.stringify({ items: cart, country: destination.country, quote, ...(Object.keys(options).length ? { options } : {}) }))
+    // The recovery email joins as a flag only, so the stored hash cannot be matched
+    // against a list of addresses; the storefront uses a new key when it changes.
+    const { recoveryEmail, ...hashedOptions } = options
+    if (recoveryEmail) hashedOptions.recovery = true
+    const requestHash = await sha256Hex(JSON.stringify({ items: cart, country: destination.country, quote, ...(Object.keys(hashedOptions).length ? { options: hashedOptions } : {}) }))
     const now = Math.floor(Date.now() / 1000)
     await consumeRateLimit(db, request, env, now)
     await expirePendingCheckouts(db, now)
@@ -162,6 +182,10 @@ export async function handleCheckout (request, env, catalog) {
       if (catalog.audience && (options.audienceConsent || catalog.audience.customers)) {
         snapshot.audience = { consent: Boolean(options.audienceConsent), version: catalog.audience.version }
       }
+      // Recovery: a shorter Stripe session (fixed here so retries send the same
+      // expires_at) and the consent proof; the email itself goes to its own table.
+      if (catalog.recovery?.expiresAfterSeconds) snapshot.sessionExpiresAt = now + Math.min(catalog.recovery.expiresAfterSeconds + CHECKOUT_SESSION_GRACE_SECONDS, STRIPE_SESSION_MAX_TTL_SECONDS - 60)
+      if (catalog.recovery && recoveryEmail) snapshot.recovery = { version: catalog.recovery.version, acceptedAt: now, delaySeconds: catalog.recovery.delaySeconds || 0 }
       snapshot.totals = quoted.totals
       snapshot.totalMinor = quoted.totals.totalMinor
       snapshot.idempotencyKey = key
@@ -174,9 +198,13 @@ export async function handleCheckout (request, env, catalog) {
     await ensureOrder(db, catalog, snapshot)
     const capability = await resolveBuyerStatusCapability(db, request, snapshot.orderId, key, now, allowBuyerCapabilityCreation)
     if (capability) buyerCookie = buyerStatusCookie(snapshot.orderId, capability.token, capability.stored.expires_at, now)
+    // Stripe refuses an expires_at less than 30 minutes ahead: a late retry starts over.
+    if (snapshot.sessionExpiresAt && snapshot.sessionExpiresAt - now < STRIPE_SESSION_MIN_TTL_SECONDS + 30) throw new CommerceError('checkout_expired', 409)
+    const customerEmail = await recoveryEmailFor(db, snapshot, recoveryEmail, now)
     const session = await provider.createCheckoutSession({
       catalog,
       snapshot,
+      customerEmail,
       providerIdempotencyKey: snapshot.orderId,
       testFailOnce: env.COMMERCE_ENV === 'test' && key.startsWith('test-timeout-once-'),
       testTimeoutAfterCreateOnce: env.COMMERCE_ENV === 'test' && key.startsWith('test-timeout-after-create-once-'),

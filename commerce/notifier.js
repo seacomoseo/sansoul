@@ -72,7 +72,9 @@ const MERCHANT = Object.freeze({
     invoiceFailed: code => `Factura no generada (${code}). Se puede obtener desde el panel de administración cuando se corrija.`,
     creditNoteAttached: 'Factura rectificativa PDF adjunta.',
     creditNoteFailed: code => `Factura rectificativa no generada (${code}). Emítela a mano.`,
-    panel: 'Abrir Pedidos'
+    panel: 'Abrir Pedidos',
+    recovered: 'Recuperado',
+    recoveredYes: 'Pagado tras el aviso de compra a medias'
   },
   en: {
     subjects: {
@@ -129,7 +131,9 @@ const MERCHANT = Object.freeze({
     invoiceFailed: code => `Invoice not issued (${code}). It can be downloaded from the admin panel once fixed.`,
     creditNoteAttached: 'Credit note PDF attached.',
     creditNoteFailed: code => `Credit note not issued (${code}). Issue it by hand.`,
-    panel: 'Open Orders'
+    panel: 'Open Orders',
+    recovered: 'Recovered',
+    recoveredYes: 'Paid after the unfinished-checkout reminder'
   }
 })
 
@@ -232,7 +236,7 @@ function addressLines (order, language = 'es') {
   ].filter(Boolean)
 }
 
-export function renderOrderNotice ({ item, order, site, merchantDetails = false, invoiceNote = null, language = 'es', catalog = null }) {
+export function renderOrderNotice ({ item, order, site, merchantDetails = false, invoiceNote = null, language = 'es', catalog = null, recovered = false }) {
   const m = MERCHANT[language] || MERCHANT.es
   const snapshot = order ? JSON.parse(order.snapshot_json) : null
   const currency = order?.currency || snapshot?.currency || 'eur'
@@ -254,6 +258,7 @@ export function renderOrderNotice ({ item, order, site, merchantDetails = false,
     ...(snapshot.quote ? [[m.quote, snapshot.quote.reference]] : []),
     [m.payment, order.payment_intent_id || order.session_id || '—'],
     [m.status, `${order.payment_status} / ${order.fulfillment_status}`],
+    ...(recovered ? [[m.recovered, m.recoveredYes]] : []),
     [m.destination, destination || m.pending],
     [m.subtotal, amount(totals.subtotalMinor ?? snapshot.subtotalMinor)],
     ...discount,
@@ -302,7 +307,7 @@ export function renderOrderNotice ({ item, order, site, merchantDetails = false,
   ]
   const html = `<p style="font-family:Arial,sans-serif;font-size:16px;margin:0 0 6px"><strong>${escapeHtml(subject)}</strong></p>` +
     (explain ? (custom.intro ? `<div style="${PARAGRAPH};margin:0 0 16px">${explain.html}</div>` : `<p style="${PARAGRAPH};margin:0 0 16px">${explain.html}</p>`) : '') +
-    keyValueTable(rows.slice(0, snapshot.quote ? 5 : 4)) +
+    keyValueTable(rows.slice(0, (snapshot.quote ? 5 : 4) + (recovered ? 1 : 0))) +
     htmlTable({
       head: [m.colItem, m.colQty, m.colPrice],
       rows: (snapshot.items || []).map(line => [itemLabel(line), String(line.quantity), amount(line.lineTotalMinor)]),
@@ -503,6 +508,73 @@ function refundMessage ({ order, site, catalog, row }) {
   return { subject: template(catalog, 'buyer_refund', 'subject', language, vars) || t.refundSubject(site), text, html }
 }
 
+// Reminder of an unfinished checkout (14.37): the cart summary and Stripe's recovery
+// link, to the email the buyer gave with the recovery box. Never with personal data
+// other than that address; never after a later paid order of the same email.
+function recoveryMessage ({ order, row, site, catalog }) {
+  const snapshot = JSON.parse(order.snapshot_json)
+  const language = supportedLocale(row.locale) || buyerLanguage(snapshot, catalog.notices)
+  const t = buyerText(language)
+  const vars = buyerVars(order, site, language)
+  const totals = snapshot.totals || {}
+  const currency = order.currency || snapshot.currency || 'eur'
+  const unit = snapshot.minorUnit ?? 2
+  const money = minor => formatMoney(minor, currency, unit, language)
+  const items = snapshot.items || []
+  const lines = items.map(line => `- ${line.quantity} × ${line.name || line.sku} — ${money(line.lineTotalMinor)}`)
+  if (totals.shippingTotalMinor > 0) lines.push(`- ${t.shipping} — ${money(totals.shippingTotalMinor)}`)
+  let until = null
+  if (Number.isSafeInteger(row.recovery_expires_at)) {
+    try {
+      until = new Intl.DateTimeFormat(language, { dateStyle: 'long', timeZone: catalog.invoice?.timezone || 'Europe/Madrid' }).format(new Date(row.recovery_expires_at * 1000))
+    } catch {}
+  }
+  const url = row.recovery_url
+  const intro = paragraphs(template(catalog, 'buyer_recovery', 'intro', language, vars), null)
+  const outro = paragraphs(template(catalog, 'buyer_recovery', 'outro', language, vars), null)
+  const text = [...(intro ? [intro.text] : [t.greeting(''), '', t.recoveryIntro]), '', t.items, ...lines, `${t.total}: ${money(order.amount_total_minor)}`, '',
+    `${t.recoveryButton}: ${url}`, ...(until ? [t.recoveryUntil(until)] : []), '', outro ? outro.text : t.recoveryHelp, '', t.recoveryWhy, ''].join('\n')
+  const foot = [
+    ...(totals.shippingTotalMinor > 0 ? [[t.subtotal, money(totals.subtotalMinor)], [t.shipping, money(totals.shippingTotalMinor)]] : []),
+    ...(totals.taxMinor > 0 ? [[taxIncluded(totals, order.amount_total_minor) ? t.taxIncluded : t.tax, money(totals.taxMinor)]] : []),
+    [t.total, money(order.amount_total_minor), true]
+  ]
+  const button = `<p style="margin:0 0 8px"><a href="${escapeHtml(url)}" style="display:inline-block;padding:12px 22px;background:#111;color:#fff;border-radius:6px;font-family:Arial,sans-serif;font-size:15px;font-weight:bold;text-decoration:none">${escapeHtml(t.recoveryButton)}</a></p>` +
+    (until ? `<p style="${PARAGRAPH};color:#555;margin:0 0 16px">${escapeHtml(t.recoveryUntil(until))}</p>` : '')
+  const html = (intro ? intro.html : `<div style="${PARAGRAPH}"><p>${escapeHtml(t.greeting(''))}</p><p>${escapeHtml(t.recoveryIntro)}</p></div>`) +
+    htmlTable({ head: [t.colItem, t.colQty, t.colPrice], rows: items.map(line => [line.name || line.sku, String(line.quantity), money(line.lineTotalMinor)]), foot, right: [1, 2] }) +
+    button + (outro ? outro.html : `<div style="${PARAGRAPH}"><p>${escapeHtml(t.recoveryHelp)}</p></div>`) +
+    `<p style="font-family:Arial,sans-serif;font-size:12px;color:#777">${escapeHtml(t.recoveryWhy)}</p>`
+  return { subject: template(catalog, 'buyer_recovery', 'subject', language, vars) || t.recoverySubject(site), text, html }
+}
+
+// Why a queued reminder is not sent (null: send it). Checked at send time, after the
+// delay, so a purchase made meanwhile always wins.
+export const RECOVERY_RESEND_DAYS = 7
+async function recoverySkipReason (db, order, row, now) {
+  if (order.payment_status !== 'expired') return ['paid', 'partially_refunded', 'refunded'].includes(order.payment_status) ? 'order_paid' : 'order_not_expired'
+  if (Number.isSafeInteger(row.recovery_expires_at) && row.recovery_expires_at <= now + 3600) return 'link_expired'
+  const created = await db.prepare('SELECT created_at FROM orders WHERE id = ?').bind(order.id).first()
+  const since = created?.created_at ?? 0
+  const paid = await db.prepare(`
+    SELECT 1 AS found FROM orders o
+    WHERE o.id <> ? AND o.created_at >= ? AND o.payment_status IN ('paid', 'partially_refunded', 'refunded') AND (
+      EXISTS (SELECT 1 FROM order_delivery_details d WHERE d.order_id = o.id AND lower(trim(d.buyer_email)) = lower(?))
+      OR EXISTS (SELECT 1 FROM checkout_recoveries r WHERE r.order_id = o.id AND lower(r.email) = lower(?))
+    ) LIMIT 1
+  `).bind(order.id, since, row.email, row.email).first()
+  if (paid) return 'paid_later'
+  const recent = await db.prepare(`
+    SELECT 1 AS found FROM checkout_recoveries
+    WHERE order_id <> ? AND lower(email) = lower(?) AND status = 'sent' AND notified_at > ? LIMIT 1
+  `).bind(order.id, row.email, now - RECOVERY_RESEND_DAYS * 86400).first()
+  if (recent) return 'recent_reminder'
+  const contact = await db.prepare('SELECT unsubscribed_at FROM contacts WHERE email = ?').bind(row.email.trim().toLowerCase()).first()
+  if (contact?.unsubscribed_at) return 'unsubscribed'
+  return null
+}
+
+const BUYER_RECOVERY = 'buyer.recovery'
 const BUYER_CONFIRMATION = 'buyer.confirmation'
 const BUYER_SHIPPED = 'buyer.shipped'
 const BUYER_INVOICE = 'buyer.invoice'
@@ -577,6 +649,22 @@ export async function sendOrderNotice ({ env, db, item, site, catalog, fetch = (
     return
   }
 
+  if (item.event_type === BUYER_RECOVERY) {
+    // Turning the option off stops pending reminders.
+    if (!catalog?.recovery || !order) return
+    const row = await db.prepare('SELECT order_id, email, locale, status, recovery_url, recovery_expires_at FROM checkout_recoveries WHERE order_id = ?').bind(order.id).first()
+    if (!row || row.status !== 'queued' || !row.recovery_url || !validAddress(row.email || '')) return
+    const now = Math.floor(Date.now() / 1000)
+    const reason = await recoverySkipReason(db, order, row, now)
+    if (reason) {
+      await db.prepare("UPDATE checkout_recoveries SET status = 'skipped', skip_reason = ?, updated_at = ? WHERE order_id = ? AND status = 'queued'").bind(reason, now, order.id).run()
+      return
+    }
+    await send('commerce.buyer', { fromName: catalog.invoice?.seller?.name || site, to: [row.email], replyTo: message.to[0], ...recoveryMessage({ order, row, site, catalog }) })
+    await db.prepare("UPDATE checkout_recoveries SET status = 'sent', notified_at = ?, updated_at = ? WHERE order_id = ? AND status = 'queued'").bind(now, now, order.id).run()
+    return
+  }
+
   if (item.event_type === BUYER_SHIPPED) {
     if (!notices?.buyerShipped || notices.buyer === 'none' || !order || !validAddress(order.buyer_email || '')) return
     let tracking = null
@@ -642,7 +730,11 @@ export async function sendOrderNotice ({ env, db, item, site, catalog, fetch = (
   const invoice = !notices?.merchantInvoice || !order
     ? { attachment: null, note: null }
     : item.event_type === 'payment.paid' ? await invoiceAttachment(db, order, catalog, m) : credit
-  const rendered = renderOrderNotice({ item, order, site, merchantDetails: full, invoiceNote: invoice.note, language, catalog })
+  // A sale that came back through the recovery reminder says so (14.37).
+  const recovered = item.event_type === 'payment.paid' && order && catalog?.recovery
+    ? Boolean(await db.prepare("SELECT 1 AS found FROM checkout_recoveries WHERE order_id = ? AND status = 'sent'").bind(order.id).first())
+    : false
+  const rendered = renderOrderNotice({ item, order, site, merchantDetails: full, invoiceNote: invoice.note, language, catalog, recovered })
   await send('commerce.merchant', {
     ...rendered,
     ...(full && validAddress(order?.buyer_email || '') ? { replyTo: order.buyer_email } : {}),

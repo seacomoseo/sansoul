@@ -37,6 +37,16 @@ const T = {
     unpaid: 'Sin pagar',
     unpaidHint: 'Pagos que se abrieron y no se terminaron (sin pagar, fallidos o caducados). No son pedidos: no hay que hacer nada con ellos.',
     emptyUnpaid: 'No hay pagos sin terminar.',
+    unpaidRecoveryHint: 'Si el comprador marcó «avísame si no termino la compra», verás su correo y si se le envió el aviso (uno solo, con el enlace para terminar la compra). Sin la casilla no guardamos ningún dato suyo.',
+    colRecovery: 'Aviso',
+    recoveryTitle: 'Aviso de compra a medias',
+    recoveryEmail: 'Correo',
+    recoveryConsent: 'Permiso',
+    recoveryStatusLabel: 'Aviso',
+    recoveryNone: 'Sin permiso',
+    recoveryErased: 'Correo borrado (plazo de conservación)',
+    recoveryStatus: { waiting: 'Con permiso, sin enviar', queued: 'Programado', sent: 'Enviado', skipped: 'No enviado' },
+    recoverySkip: { order_paid: 'ya pagó este pedido', order_not_expired: 'el pago sigue abierto', link_expired: 'el enlace había caducado', paid_later: 'compró después', recent_reminder: 'ya recibió otro aviso hace poco', unsubscribed: 'se dio de baja', retention: 'pasó el plazo de conservación' },
     colDocs: 'Documentos',
     docsSent: 'Enviados',
     docsNotSent: 'Pendientes',
@@ -118,6 +128,16 @@ const T = {
     unpaid: 'Unpaid',
     unpaidHint: 'Checkouts that were opened and never finished (unpaid, failed or expired). They are not orders: nothing to do with them.',
     emptyUnpaid: 'No unfinished checkouts.',
+    unpaidRecoveryHint: 'If the buyer ticked «remind me if I do not finish», you see their email and whether the reminder was sent (only one, with the link to finish). Without the box nothing about them is stored.',
+    colRecovery: 'Reminder',
+    recoveryTitle: 'Unfinished checkout reminder',
+    recoveryEmail: 'Email',
+    recoveryConsent: 'Consent',
+    recoveryStatusLabel: 'Reminder',
+    recoveryNone: 'No consent',
+    recoveryErased: 'Email erased (retention period)',
+    recoveryStatus: { waiting: 'Consent, not sent', queued: 'Scheduled', sent: 'Sent', skipped: 'Not sent' },
+    recoverySkip: { order_paid: 'this order was paid', order_not_expired: 'the checkout is still open', link_expired: 'the link had expired', paid_later: 'bought later', recent_reminder: 'got another reminder recently', unsubscribed: 'unsubscribed', retention: 'retention period passed' },
     colDocs: 'Documents',
     docsSent: 'Sent',
     docsNotSent: 'Pending',
@@ -195,7 +215,7 @@ function wantedFromLocation () {
 let wantedQuote = wantedFromLocation()
 // `refunding`: id of the order whose refund waits for the Stripe webhook (form hidden meanwhile).
 // `loading`: a list is being read; `pending`: actions waiting for the Worker.
-const state = { tab: wantedQuote ? 'quotes' : 'orders', filter: 'all', documents: false, orders: [], next: null, detail: null, contacts: null, packaging: {}, message: '', notice: '', loading: false, pending: 0, refunding: null }
+const state = { tab: wantedQuote ? 'quotes' : 'orders', filter: 'all', documents: false, recovery: false, orders: [], next: null, detail: null, contacts: null, packaging: {}, message: '', notice: '', loading: false, pending: 0, refunding: null }
 let loadSeq = 0
 
 function h (tag, attrs = {}, ...children) {
@@ -312,7 +332,17 @@ async function loadOrders (more = false) {
   state.orders = more ? [...state.orders, ...page.orders] : page.orders
   state.next = page.next_cursor
   state.documents = page.order_documents === true
+  state.recovery = page.recovery === true
   state.packaging = page.packaging || {}
+}
+
+// Recovery reminder of an unfinished checkout (14.37), as a short status.
+function recoveryText (recovery) {
+  if (!recovery) return T.recoveryNone
+  const status = T.recoveryStatus[recovery.status] || recovery.status
+  if (recovery.status === 'sent' && recovery.notified_at) return `${status} · ${date(recovery.notified_at)}`
+  if (recovery.status === 'skipped' && recovery.skip_reason) return `${status} (${T.recoverySkip[recovery.skip_reason] || recovery.skip_reason})`
+  return status
 }
 
 const spinner = () => h('div', { class: 'loader delayed', role: 'status' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), h('span', { class: 'sr-only' }, T.loading))
@@ -486,6 +516,12 @@ function detailPane (order) {
     weight.grams ? h('p', { class: 'muted small' }, `${T.totalWeight}: ${weightText(weight.grams, lang)}${weight.missing ? ` (${T.weightMissing(weight.missing)})` : ''}`) : null,
     h('h3', {}, T.buyer),
     h('dl', { class: 'fields' }, ...row(T.contact, [buyer.name, buyer.email].filter(Boolean).join(' · ')), ...row(T.phone, buyer.phone), ...row(T.company, buyer.business_name), ...row(T.taxId, buyer.tax_id), ...row(T.invoiceRequested, snapshot.invoiceRequested ? '✓' : ''), ...row(T.terms, snapshot.terms ? `${snapshot.terms.version} · ${date(snapshot.terms.acceptedAt)}` : '')),
+    state.recovery && order.recovery !== undefined && (['pending', 'failed', 'expired'].includes(order.payment_status) || order.recovery?.status === 'sent')
+      ? [h('h3', {}, T.recoveryTitle), h('dl', { class: 'fields' },
+          ...row(T.recoveryEmail, order.recovery ? order.recovery.email || T.recoveryErased : T.recoveryNone),
+          ...row(T.recoveryConsent, order.recovery ? `${order.recovery.consent_version} · ${date(order.recovery.consent_at)}` : ''),
+          ...row(T.recoveryStatusLabel, order.recovery ? recoveryText(order.recovery) : ''))]
+      : null,
     ship.line1 ? [h('h3', {}, T.shipping), h('dl', { class: 'fields' }, ...row(ship.recipient || '', address), ...row(T.phone, ship.phone), ...row(T.notes, ship.notes))] : null,
     h('div', { class: 'actions' },
       order.payment_status !== 'pending' ? h('button', { class: 'button', type: 'button', onclick: () => act(async () => saveBlob(await (await api(`orders/${order.id}/invoice.pdf`, { raw: true })).blob(), `invoice-${order.id.slice(0, 8)}.pdf`)) }, T.invoice) : null,
@@ -520,20 +556,22 @@ function tabList (items, current, choose, { id = '', label } = {}) {
 }
 
 function ordersView () {
+  const unpaid = state.filter === 'unpaid'
+  const withRecovery = unpaid && state.recovery
   const filters = [['all', T.all], ['ready', T.ready], ['manufacturing', T.manufacturing], ['shipped', T.shipped], ...(state.documents ? [['docs_pending', T.docsPending]] : []), ['unpaid', T.unpaid]]
   const table = h('table', { class: 'data-table' },
-    h('thead', {}, h('tr', {}, [T.colDate, T.colBuyer, T.colTotal, T.colPayment, T.colStatus, ...(state.documents ? [T.colDocs] : [])].map(label => h('th', { scope: 'col' }, label)))),
+    h('thead', {}, h('tr', {}, [T.colDate, withRecovery ? T.colEmail : T.colBuyer, T.colTotal, T.colPayment, withRecovery ? T.colRecovery : T.colStatus, ...(state.documents && !unpaid ? [T.colDocs] : [])].map(label => h('th', { scope: 'col' }, label)))),
     h('tbody', {}, state.orders.map(order => h('tr', { tabindex: '0', 'data-row': order.id, 'aria-current': String(state.detail?.id === order.id), onclick: () => openOrder(order), onkeydown: rowKeys(() => openOrder(order)) },
-      h('td', { class: 'nowrap' }, date(order.created_at)), h('td', {}, order.delivery?.buyer?.name || ''), h('td', { class: 'nowrap' }, money(order.amount_total_minor, order.currency)),
-      h('td', {}, T.payment[order.payment_status] || order.payment_status), h('td', {}, T.status[order.fulfillment_status] || order.fulfillment_status),
-      state.documents ? h('td', {}, order.documents_sent_at ? `✓ ${T.docsSent}` : ['paid', 'partially_refunded'].includes(order.payment_status) && order.fulfillment_status !== 'cancelled' ? T.docsNotSent : '') : null))))
+      h('td', { class: 'nowrap' }, date(order.created_at)), h('td', {}, withRecovery ? order.recovery?.email || order.delivery?.buyer?.email || '' : order.delivery?.buyer?.name || ''), h('td', { class: 'nowrap' }, money(order.amount_total_minor, order.currency)),
+      h('td', {}, T.payment[order.payment_status] || order.payment_status), h('td', {}, withRecovery ? recoveryText(order.recovery) : T.status[order.fulfillment_status] || order.fulfillment_status),
+      state.documents && !unpaid ? h('td', {}, order.documents_sent_at ? `✓ ${T.docsSent}` : ['paid', 'partially_refunded'].includes(order.payment_status) && order.fulfillment_status !== 'cancelled' ? T.docsNotSent : '') : null))))
   const content = state.loading && !state.orders.length ? spinner() : state.orders.length ? table : h('p', { class: 'pad muted' }, state.filter === 'unpaid' ? T.emptyUnpaid : T.empty)
   return [
     h('div', { class: 'toolbar orders-toolbar' }, tabList(filters, state.filter, key => { state.filter = key; state.detail = null; load() }, { id: 'filter', label: T.colStatus }),
       h('button', { class: 'button', type: 'button', onclick: () => act(async () => saveBlob(await (await api('export.csv?limit=100&scope=paid', { raw: true })).blob(), 'orders.csv')) }, T.csv)),
     h('div', { class: `layout orders-layout${state.detail ? ' has-detail' : ''}` },
       h('section', { class: 'table-pane', 'aria-label': T.orders, 'aria-busy': String(state.loading) },
-        state.filter === 'unpaid' ? h('p', { class: 'pad muted small' }, T.unpaidHint) : null,
+        unpaid ? h('p', { class: 'pad muted small' }, T.unpaidHint, withRecovery ? ` ${T.unpaidRecoveryHint}` : '') : null,
         h('div', { class: 'table-scroll' }, content, state.next ? h('div', { class: 'list-footer' }, h('button', { class: 'button', type: 'button', onclick: () => act(async () => loadOrders(true)) }, T.more)) : null)),
       state.detail ? detailPane(state.detail) : null)
   ]

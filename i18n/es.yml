@@ -239,6 +239,10 @@ commerce_checkout_note: Pago seguro con Stripe. Revisarás el pedido antes de pa
 commerce_invoice_request: "Quiero factura (si compras como empresa, añade el NIF en la página de pago)"
 commerce_terms_accept: "He leído y acepto las condiciones de compra"
 commerce_terms_required: "Acepta las condiciones de compra para continuar."
+commerce_recovery_consent: "Guárdame el carrito y avísame por correo si no termino la compra (un solo aviso)"
+commerce_recovery_email: "Tu correo para el aviso"
+commerce_recovery_placeholder: "tu@correo.com"
+commerce_recovery_email_invalid: "Escribe un correo válido para el aviso o desmarca la casilla."
 commerce_subtotal: Subtotal
 commerce_shipping: Envío
 commerce_tax: Impuestos

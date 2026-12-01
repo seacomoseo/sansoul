@@ -74,25 +74,46 @@ function customFields (fields) {
   return { recipientPhone: values.recipientPhone ?? null, deliveryNotes: values.deliveryNotes ?? null }
 }
 
+// Stripe's recovery link of an expired session (after_expiration.recovery, 14.37).
+// Only Stripe-hosted https links are kept; anything else is ignored.
+const RECOVERY_HOSTS = new Set(['buy.stripe.com', 'checkout.stripe.com'])
+export function recoveryLink (object) {
+  const recovery = object?.after_expiration?.recovery
+  if (!recovery || typeof recovery !== 'object' || typeof recovery.url !== 'string' || recovery.url.length > 1000) return null
+  let url
+  try {
+    url = new URL(recovery.url)
+  } catch {
+    return null
+  }
+  if (url.protocol !== 'https:' || !RECOVERY_HOSTS.has(url.hostname) || url.username || url.password || url.port) return null
+  return { url: url.toString(), expiresAt: Number.isSafeInteger(recovery.expires_at) ? recovery.expires_at : null }
+}
+
+// A session Stripe created from a recovery link names the expired one it copies.
+function recoveredFrom (object) {
+  return object.object === 'checkout.session' && typeof object.recovered_from === 'string' && SESSION_ID.test(object.recovered_from) ? object.recovered_from : null
+}
+
 function eventTarget (event) {
   const object = event.data.object
   const paymentIntentId = typeof object.payment_intent === 'string' ? object.payment_intent : object.payment_intent?.id || null
   switch (event.type) {
     case 'checkout.session.completed':
-      return { state: object.payment_status === 'paid' ? 'paid' : 'pending', sessionId: object.id, paymentIntentId, deliveryDetails: deliveryDetails(object) }
+      return { state: object.payment_status === 'paid' ? 'paid' : 'pending', sessionId: object.id, paymentIntentId, deliveryDetails: deliveryDetails(object), recoveredFrom: recoveredFrom(object) }
     case 'checkout.session.async_payment_succeeded':
     case 'payment_intent.succeeded':
       return {
         state: 'paid',
         sessionId: object.object === 'checkout.session' ? object.id : null,
         paymentIntentId: object.id?.startsWith('pi_') ? object.id : paymentIntentId,
-        ...(object.object === 'checkout.session' ? { deliveryDetails: deliveryDetails(object) } : {})
+        ...(object.object === 'checkout.session' ? { deliveryDetails: deliveryDetails(object), recoveredFrom: recoveredFrom(object) } : {})
       }
     case 'checkout.session.async_payment_failed':
     case 'payment_intent.payment_failed':
-      return { state: 'failed', sessionId: object.object === 'checkout.session' ? object.id : null, paymentIntentId: object.id?.startsWith('pi_') ? object.id : paymentIntentId }
+      return { state: 'failed', sessionId: object.object === 'checkout.session' ? object.id : null, paymentIntentId: object.id?.startsWith('pi_') ? object.id : paymentIntentId, recoveredFrom: recoveredFrom(object) }
     case 'checkout.session.expired':
-      return { state: 'expired', sessionId: object.id, paymentIntentId }
+      return { state: 'expired', sessionId: object.id, paymentIntentId, recovery: recoveryLink(object), recoveredFrom: recoveredFrom(object) }
     case 'charge.refunded': {
       if (!Number.isSafeInteger(object.amount_refunded) || object.amount_refunded < 0 || !Number.isSafeInteger(object.amount) || object.amount_refunded > object.amount) throw new CommerceError('invalid_refund_event')
       return { state: 'refund', refundAmount: object.amount_refunded, amount: object.amount, currency: object.currency, paymentIntentId }
@@ -131,7 +152,8 @@ function validateEventOrder (event, target, order) {
   if ((metadataOrderId != null && metadataOrderId !== order.id) || (clientReferenceId != null && clientReferenceId !== order.id)) throw new CommerceError('payment_event_mismatch', 503)
   if (event.type.startsWith('checkout.session.') && (metadataOrderId !== order.id || clientReferenceId !== order.id)) throw new CommerceError('payment_event_mismatch', 503)
   if (event.type.startsWith('payment_intent.') && metadataOrderId !== order.id) throw new CommerceError('payment_event_mismatch', 503)
-  if (target.sessionId && order.session_id && target.sessionId !== order.session_id) throw new CommerceError('payment_event_mismatch', 503)
+  // A session recovered from the order's expired one (14.37) belongs to the same order.
+  if (target.sessionId && order.session_id && target.sessionId !== order.session_id && target.recoveredFrom !== order.session_id) throw new CommerceError('payment_event_mismatch', 503)
   if (paymentIntentId && order.payment_intent_id && paymentIntentId !== order.payment_intent_id) throw new CommerceError('payment_event_mismatch', 503)
 
   if (target.state === 'refund') {
@@ -154,7 +176,9 @@ function unmatchedRecovery (event, target) {
       paymentIntentId: target.paymentIntentId || null,
       refundAmount: target.refundAmount ?? null,
       amount: target.amount ?? null,
-      currency: target.currency || null
+      currency: target.currency || null,
+      ...(target.recoveredFrom ? { recoveredFrom: target.recoveredFrom } : {}),
+      ...(target.recovery ? { recovery: target.recovery } : {})
     },
     metadataOrderId: typeof object.metadata?.commerce_order_id === 'string' ? object.metadata.commerce_order_id : null,
     clientReferenceId: typeof object.client_reference_id === 'string' ? object.client_reference_id : null,
@@ -208,6 +232,9 @@ export async function replayUnmatchedWebhook (db, row, now = Math.floor(Date.now
   const target = recovery?.target
   if (recovery?.version !== 1 || !target || !['paid', 'pending', 'failed', 'expired', 'refund'].includes(target.state)) return false
   const object = {
+    ...(target.sessionId ? { object: 'checkout.session' } : {}),
+    ...(typeof target.recoveredFrom === 'string' ? { recovered_from: target.recoveredFrom } : {}),
+    ...(target.recovery?.url ? { after_expiration: { recovery: { url: target.recovery.url, expires_at: target.recovery.expiresAt } } } : {}),
     id: target.sessionId || target.paymentIntentId,
     client_reference_id: recovery.clientReferenceId,
     metadata: recovery.metadataOrderId ? { commerce_order_id: recovery.metadataOrderId } : {},
@@ -220,10 +247,12 @@ export async function replayUnmatchedWebhook (db, row, now = Math.floor(Date.now
     currency: target.currency || recovery.currency
   }
   const event = { id: row.event_id, type: row.event_type, created: row.event_created, data: { object } }
-  const order = await findOrder(db, event, target)
+  // Stored recovery fields are checked again like a fresh event.
+  const checked = { ...target, recovery: recoveryLink(object), recoveredFrom: recoveredFrom(object) }
+  const order = await findOrder(db, event, checked)
   if (!order) return false
-  validateEventOrder(event, target, order)
-  return applyEvent(db, event, row.body_sha256, order, target, now)
+  validateEventOrder(event, checked, order)
+  return applyEvent(db, event, row.body_sha256, order, checked, now)
 }
 
 export async function handleWebhook (request, env) {

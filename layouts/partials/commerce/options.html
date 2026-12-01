@@ -5,7 +5,9 @@ Context: hugo.Data.commerce (the shell passes it as dot; only global data is rea
 Renders: the `notes.cart` notice (with a «Request a quote» button that opens the quote view of the
   drawer, commerce/quote-view, when the quote request is on; commerce.js shows it only while the
   `when` conditions of commerce/quote-settings hold), the
-  invoice request box (order_notices.buyer_invoice: on_request) and the promotions consent (audience).
+  invoice request box (order_notices.buyer_invoice: on_request), the promotions consent (audience) and
+  the recovery box (abandoned_recovery, 14.37): unchecked, it reveals an email field; the cart sends
+  the address only while the box is ticked and never stores it in the browser.
   The required terms box stays beside the pay button (commerce/checkout). Boxes sync across surfaces
   by data attribute (commerce.js).
 Side effects: None.
@@ -31,7 +33,8 @@ Side effects: None.
   {{- $onRequest := and (eq $notices.enabled true) $invoiceOn (ne $buyer "none") (or (eq $notices.buyer_invoice "on_request") (not (isset $notices "buyer_invoice"))) -}}
   {{- $lang := site.Language.Lang -}}
   {{- $audience := and .audience (eq .audience.enabled true) -}}
-  {{- if or $onRequest $audience }}
+  {{- $recovery := and .abandoned_recovery (eq .abandoned_recovery.enabled true) -}}
+  {{- if or $onRequest $audience $recovery }}
 <div class="commerce__options">
     {{- if $onRequest }}
   <label class="commerce__option"><input type="checkbox" data-commerce-invoice-request> <span>{{ i18n "commerce_invoice_request" }}</span></label>
@@ -40,6 +43,15 @@ Side effects: None.
       {{- $consent := .audience.consent_text -}}
       {{- if reflect.IsMap $consent }}{{ $consent = index $consent $lang | default (index $consent "es") }}{{ end }}
   <label class="commerce__option"><input type="checkbox" data-commerce-audience-consent> <span>{{ $consent | markdownify }}</span></label>
+    {{- end -}}
+    {{- if $recovery }}
+      {{- $text := .abandoned_recovery.consent_text | default (i18n "commerce_recovery_consent") -}}
+      {{- if reflect.IsMap $text }}{{ $text = index $text $lang | default (index $text "es") | default (i18n "commerce_recovery_consent") }}{{ end }}
+  <label class="commerce__option"><input type="checkbox" data-commerce-recovery-consent> <span>{{ $text | markdownify }}</span></label>
+  <label class="commerce__field commerce__recovery-email" data-commerce-recovery-field hidden>
+    <span>{{ i18n "commerce_recovery_email" }}</span>
+    <span class="commerce__control"><input type="email" data-commerce-recovery-email inputmode="email" autocomplete="email" maxlength="254" placeholder="{{ i18n "commerce_recovery_placeholder" }}"></span>
+  </label>
     {{- end }}
 </div>
   {{- end -}}

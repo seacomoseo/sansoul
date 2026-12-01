@@ -334,6 +334,30 @@ function compileAudience (source) {
   return { customers: source.customers === true, version: source.consent_version, ...(source.brevo_list_id ? { brevoListId: source.brevo_list_id } : {}) }
 }
 
+// Recovery of unfinished checkouts (14.37): an optional email box in the cart, a
+// versioned consent and one reminder with Stripe's recovery link when the session
+// expires unpaid. Stripe's own promotions consent is US-only, so the engine asks.
+const RECOVERY_KEYS = ['enabled', 'consent_version', 'consent_text', 'expires_after_minutes', 'delay_minutes', 'retention_days']
+function compileRecovery (source) {
+  if (source === undefined || source === null) return null
+  const error = 'data/commerce.yml: invalid_abandoned_recovery'
+  if (!plainObject(source) || Object.keys(source).some(key => !RECOVERY_KEYS.includes(key)) || typeof source.enabled !== 'boolean') throw new Error(error)
+  if (!source.enabled) return null
+  if (!isValidCheckoutLegalVersion(source.consent_version)) throw new Error(`${error}_consent_version`)
+  if (source.consent_text !== undefined) localizedText(source.consent_text, `${error}_consent_text`)
+  const integer = (key, min, max) => {
+    const value = source[key]
+    if (value === undefined) return undefined
+    if (!Number.isInteger(value) || value < min || value > max) throw new Error(`${error}_${key}_${min}_${max}`)
+    return value
+  }
+  // Stripe accepts 30 minutes to 24 hours; without the key Stripe's default (24 h) stays.
+  const minutes = integer('expires_after_minutes', 30, 1440)
+  const delay = integer('delay_minutes', 0, 10080) ?? 0
+  const retention = integer('retention_days', 7, 365) ?? 30
+  return { version: source.consent_version, ...(minutes ? { expiresAfterSeconds: minutes * 60 } : {}), delaySeconds: delay * 60, retentionDays: retention }
+}
+
 // Logo and QR of the PDFs (14.21) as precompiled vectors: the Worker draws them
 // without reading files or encoding anything at request time.
 function invoiceBranding (root, source, origin) {
@@ -360,11 +384,11 @@ function invoiceBranding (root, source, origin) {
 function makeCatalog (root) {
   const theme = JSON.parse(readFileSync(enginePackage(root), 'utf8'))
   const config = readCommerceConfig(root)
-  const allowedConfigKeys = new Set(['enabled', 'functions_enabled', 'origin', 'currency', 'stock_mode', 'checkout_approved', 'checkout_legal_version', 'checkout_destination_countries', 'checkout_tax_policy', 'checkout_shipping_policy', 'totals_policy', 'notes', 'cart_quote', 'privacy_retention', 'delivery_retention_days', 'order_notices', 'invoice', 'checkout_fields', 'checkout_phone', 'checkout_tax_id', 'checkout_terms', 'checkout_terms_text', 'audience', 'admin_panel', 'order_documents', 'quotes'])
+  const allowedConfigKeys = new Set(['enabled', 'functions_enabled', 'origin', 'currency', 'stock_mode', 'checkout_approved', 'checkout_legal_version', 'checkout_destination_countries', 'checkout_tax_policy', 'checkout_shipping_policy', 'totals_policy', 'notes', 'cart_quote', 'privacy_retention', 'delivery_retention_days', 'order_notices', 'invoice', 'checkout_fields', 'checkout_phone', 'checkout_tax_id', 'checkout_terms', 'checkout_terms_text', 'audience', 'admin_panel', 'order_documents', 'quotes', 'abandoned_recovery'])
   if (Object.keys(config).some(key => !allowedConfigKeys.has(key))) throw new Error('data/commerce.yml: unknown_configuration_key')
   if (config.functions_enabled !== undefined && typeof config.functions_enabled !== 'boolean') throw new Error('data/commerce.yml: functions_enabled_must_be_boolean')
   validateNotes(config.notes)
-  if (config.privacy_retention !== undefined && (!plainObject(config.privacy_retention) || Object.entries(config.privacy_retention).some(([key, value]) => !['orders', 'delivery', 'contacts'].includes(key) || typeof value !== 'string' || !value.trim()))) throw new Error('data/commerce.yml: invalid_privacy_retention')
+  if (config.privacy_retention !== undefined && (!plainObject(config.privacy_retention) || Object.entries(config.privacy_retention).some(([key, value]) => !['orders', 'delivery', 'contacts', 'recovery'].includes(key) || typeof value !== 'string' || !value.trim()))) throw new Error('data/commerce.yml: invalid_privacy_retention')
   const functionsEnabled = config.functions_enabled ?? (config.enabled === true)
   const invoice = compileInvoice(config.invoice)
   if (invoice) Object.assign(invoice, invoiceBranding(root, config.invoice, config.origin))
@@ -382,6 +406,7 @@ function makeCatalog (root) {
   if (config.checkout_terms !== undefined && typeof config.checkout_terms !== 'boolean') throw new Error('data/commerce.yml: checkout_terms_must_be_boolean')
   if (config.checkout_terms && !isValidCheckoutLegalVersion(config.checkout_legal_version)) throw new Error('data/commerce.yml: checkout_terms_requires_checkout_legal_version')
   const audience = compileAudience(config.audience)
+  const recovery = compileRecovery(config.abandoned_recovery)
   // Orders panel of the CMS (/admin/orders/): people with push access to the site
   // repository (the CMS one: data/config.yml cms_repo, else hugo.yml owner/repo).
   if (config.admin_panel !== undefined && typeof config.admin_panel !== 'boolean') throw new Error('data/commerce.yml: admin_panel_must_be_boolean')
@@ -399,6 +424,7 @@ function makeCatalog (root) {
     ...(config.order_documents ? { orderDocuments: true } : {}),
     ...(config.checkout_terms ? { termsRequired: true } : {}),
     ...(audience ? { audience } : {}),
+    ...(recovery ? { recovery } : {}),
     ...(quotes ? { quotes } : {}),
     ...(invoice ? { invoice } : {}),
     ...(notices ? { notices } : {}),

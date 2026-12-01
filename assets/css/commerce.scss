@@ -681,6 +681,13 @@ html:has(.commerce__drawer[open]) {
 
 .commerce__hint,
 .commerce__note,
+.commerce__recovery-email {
+  margin: -.25rem 0 .75rem;
+  &[hidden] {
+    display: none;
+  }
+}
+
 .commerce__checkout-note {
   margin: 0 0 .75rem;
   color: var(--c-muted);

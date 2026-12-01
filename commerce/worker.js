@@ -2,7 +2,7 @@ import { errorResponse, jsonResponse } from './http.js'
 import { handleBrevoWebhook } from './audience-brevo.js'
 import { handleQuoteLink } from './quotes.js'
 import { dispatchScheduledNotices } from './admin.js'
-import { purgeExpiredDeliveryDetails } from './maintenance.js'
+import { purgeExpiredDeliveryDetails, purgeRecoveryEmails } from './maintenance.js'
 import { deliveryRetentionDays } from './approval.js'
 
 // Adapt the existing Pages handlers without changing their business or D1 logic.
@@ -48,12 +48,14 @@ export function createCommerceWorker (catalog, routes) {
         passThroughOnException: executionContext?.passThroughOnException?.bind(executionContext)
       })
     },
-    // Cron: drain merchant order notices and erase expired delivery data (both bounded).
+    // Cron: drain merchant order notices and erase expired delivery data and recovery
+    // emails (all bounded).
     // Errors stay in the outbox row; a failed purge retries on the next run.
     scheduled (_event, env, ctx) {
       if (!catalog?.functionsEnabled || !env.COMMERCE_DB) return
       ctx.waitUntil(dispatchScheduledNotices(env, catalog).catch(() => {}))
       ctx.waitUntil(purgeExpiredDeliveryDetails(env.COMMERCE_DB, deliveryRetentionDays(catalog.checkout), Math.floor(Date.now() / 1000)).catch(() => {}))
+      ctx.waitUntil(purgeRecoveryEmails(env.COMMERCE_DB, catalog.recovery?.retentionDays, Math.floor(Date.now() / 1000)).catch(() => {}))
     }
   }
 }

@@ -42,6 +42,45 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.37.0 — 2026-12-01 — Recuperación de compras a medias
+
+**Impacto:** opción nueva del comercio, `abandoned_recovery` en `data/commerce.yml`; sin ella nada cambia, salvo la
+migración D1 `commerce/0014_checkout_recovery.sql` (tabla vacía; la aplica el CI). Con la opción, el carrito muestra una
+casilla desmarcada («Guárdame el carrito y avísame por correo si no termino la compra») que despliega un campo de
+correo. Solo con la casilla marcada, el correo se guarda en D1 (con la versión del texto y la fecha), Stripe lo recibe ya
+escrito (`customer_email`) y la sesión se crea con `after_expiration[recovery][enabled]`. Si caduca sin pagar, el webhook
+`checkout.session.expired` guarda el enlace de recuperación de Stripe (válido 30 días) y encola un único aviso
+`buyer.recovery` al comprador, en el idioma de la compra, con el resumen del carrito, el botón para terminarla y
+`Reply-To` a la tienda. No se envía si el pedido se pagó, si ese correo pagó otro pedido después, si recibió otro aviso en
+los últimos 7 días o si se dio de baja de los contactos. El panel «Pedidos», filtro «Sin pagar», muestra el correo, el
+permiso y el estado del aviso; el aviso de pedido pagado al vendedor dice si la venta llegó tras el aviso. Un pago hecho
+desde el enlace (sesión nueva de Stripe con `recovered_from`) se aplica al mismo pedido.
+
+Por qué no se usa la casilla de Stripe: `consent_collection[promotions]` solo existe para cuentas y clientes de EE. UU.;
+con una cuenta europea Stripe rechaza la sesión («not available in your country») y, sin ese permiso, no devuelve el
+correo de una sesión caducada. Por eso el motor pide el correo y el permiso en el carrito.
+
+```yaml
+abandoned_recovery:
+  enabled: true
+  consent_version: recovery-2026-12-01  # versión del texto de la casilla: cámbiala al editarlo
+  consent_text:                         # opcional; por defecto, el del motor (es/en)
+    es: "Guárdame el carrito y avísame por correo si no termino la compra (un solo aviso)"
+  expires_after_minutes: 1440           # opcional, 30–1440: lo que dura el pago abierto (y la reserva de stock)
+  delay_minutes: 0                      # opcional, 0–10080: espera tras la caducidad antes de enviar el aviso
+  retention_days: 30                    # opcional, 7–365: después se borran el correo y el enlace
+privacy_retention:
+  recovery: "30 días desde la caducidad del pago o el aviso"  # opcional; por defecto se escribe con retention_days
+```
+
+**Acciones obligatorias:** ninguna. Para activarla: añade la clave, revisa la política de privacidad (el shortcode
+`commerce-privacy` añade la sección «Aviso si no termina la compra»; si la política no usa el shortcode, añade el
+tratamiento a mano) y comprueba que el webhook de Stripe incluye `checkout.session.expired` (ya era obligatorio). No hace
+falta nada en el panel de Stripe.
+
+**Validación:** en el carrito, marcar la casilla muestra el campo de correo; con la casilla y sin correo válido no deja
+pagar. Tras pagar una prueba o dejar caducar una sesión de prueba, «Sin pagar» muestra el correo y «Enviado».
+
 ## 14.36.0 — 2026-12-01 — Proformas a medias, buscador de productos y enlaces a la ruta del CMS
 
 **Impacto:** panel «Pedidos» y correos de avisos, sin cambios de configuración ni migraciones D1. (1) Una proforma se

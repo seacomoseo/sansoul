@@ -17,9 +17,13 @@ function exactKeys (value, keys) {
   return object(value) && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key))
 }
 
-// Optional checkout keys: the page language and the buyer's choices. None is personal
-// data; older storefronts simply omit them.
-const CHECKOUT_OPTIONS = ['locale', 'invoice_requested', 'terms_accepted', 'audience_consent']
+// Optional checkout keys: the page language and the buyer's choices; older storefronts
+// simply omit them. `recovery_email` (14.37) is the only personal datum: the cart
+// sends it only when the buyer ticks the recovery box, and checkout ignores it
+// unless the shop enables abandoned_recovery.
+const CHECKOUT_OPTIONS = ['locale', 'invoice_requested', 'terms_accepted', 'audience_consent', 'recovery_email']
+// Same shape as the webhook check; Stripe validates the address again.
+const RECOVERY_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 // The browser sends only product IDs, quantities and a destination; checkout also
 // echoes the quote it displayed so a changed price or policy is never charged silently.
@@ -47,6 +51,11 @@ export function normalizeCommerceRequest (payload, { withQuote }) {
     if (payload[key] === undefined) continue
     if (typeof payload[key] !== 'boolean') throw new CommerceError('invalid_cart')
     if (payload[key]) options[name] = true
+  }
+  if (payload.recovery_email !== undefined) {
+    const email = typeof payload.recovery_email === 'string' ? payload.recovery_email.trim() : null
+    if (!email || email.length > 254 || !RECOVERY_EMAIL.test(email) || Array.from(email).some(char => char.charCodeAt(0) < 32 || char.charCodeAt(0) === 127)) throw new CommerceError('invalid_recovery_email')
+    options.recoveryEmail = email
   }
   return { items, destination, quote: { policy_version: quote.policy_version, total_minor: quote.total_minor }, options }
 }

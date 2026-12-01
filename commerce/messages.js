@@ -36,7 +36,13 @@ const BUYER = Object.freeze({
     shippedIntro: 'Hemos enviado tu pedido.',
     tracking: 'Seguimiento',
     refundSubject: site => `Hemos tramitado un reembolso de tu pedido · ${site}`,
-    refundIntro: amount => `Te hemos devuelto ${amount}. Llegará al mismo medio de pago en unos días. Adjuntamos la factura rectificativa en PDF.`
+    refundIntro: amount => `Te hemos devuelto ${amount}. Llegará al mismo medio de pago en unos días. Adjuntamos la factura rectificativa en PDF.`,
+    recoverySubject: site => `¿Te ayudamos a terminar tu compra? · ${site}`,
+    recoveryIntro: 'Te quedaste a medias con tu compra. Te hemos guardado el carrito: puedes terminarla cuando quieras con el botón de abajo.',
+    recoveryButton: 'Terminar la compra',
+    recoveryUntil: date => `El enlace funciona hasta el ${date}.`,
+    recoveryHelp: '¿Tienes alguna duda sobre el pedido, el envío o el pago? Responde a este correo y te ayudamos.',
+    recoveryWhy: 'Te escribimos porque marcaste la casilla para que te avisáramos si no terminabas la compra. Es el único aviso que recibirás sobre este carrito.'
   },
   en: {
     subject: site => `We received your order · ${site}`,
@@ -65,7 +71,13 @@ const BUYER = Object.freeze({
     shippedIntro: 'We have shipped your order.',
     tracking: 'Tracking',
     refundSubject: site => `We have refunded your order · ${site}`,
-    refundIntro: amount => `We have refunded ${amount}. It will reach the same payment method within a few days. The credit note is attached as a PDF.`
+    refundIntro: amount => `We have refunded ${amount}. It will reach the same payment method within a few days. The credit note is attached as a PDF.`,
+    recoverySubject: site => `Can we help you finish your order? · ${site}`,
+    recoveryIntro: 'You did not finish your order. We have saved your cart: you can complete it whenever you like with the button below.',
+    recoveryButton: 'Finish my order',
+    recoveryUntil: date => `The link works until ${date}.`,
+    recoveryHelp: 'Any questions about the order, shipping or payment? Reply to this email and we will help.',
+    recoveryWhy: 'We are writing because you ticked the box asking us to remind you if you did not finish your order. This is the only reminder you will get about this cart.'
   },
   de: {
     subject: site => `Wir haben deine Bestellung erhalten · ${site}`,
@@ -94,7 +106,13 @@ const BUYER = Object.freeze({
     shippedIntro: 'Wir haben deine Bestellung verschickt.',
     tracking: 'Sendungsverfolgung',
     refundSubject: site => `Wir haben deine Bestellung erstattet · ${site}`,
-    refundIntro: amount => `Wir haben dir ${amount} erstattet. Der Betrag geht in einigen Tagen auf dasselbe Zahlungsmittel zurück. Die Rechnungskorrektur liegt als PDF bei.`
+    refundIntro: amount => `Wir haben dir ${amount} erstattet. Der Betrag geht in einigen Tagen auf dasselbe Zahlungsmittel zurück. Die Rechnungskorrektur liegt als PDF bei.`,
+    recoverySubject: site => `Können wir dir helfen, deinen Einkauf abzuschließen? · ${site}`,
+    recoveryIntro: 'Du hast deinen Einkauf nicht abgeschlossen. Wir haben deinen Warenkorb gespeichert: Du kannst ihn jederzeit mit dem Button unten abschließen.',
+    recoveryButton: 'Einkauf abschließen',
+    recoveryUntil: date => `Der Link funktioniert bis zum ${date}.`,
+    recoveryHelp: 'Hast du Fragen zur Bestellung, zum Versand oder zur Zahlung? Antworte auf diese E-Mail und wir helfen dir.',
+    recoveryWhy: 'Wir schreiben dir, weil du das Kästchen angekreuzt hast, damit wir dich erinnern, falls du den Einkauf nicht abschließt. Das ist die einzige Erinnerung zu diesem Warenkorb.'
   },
   fr: {
     subject: site => `Nous avons reçu votre commande · ${site}`,
@@ -123,7 +141,13 @@ const BUYER = Object.freeze({
     shippedIntro: 'Nous avons expédié votre commande.',
     tracking: 'Suivi',
     refundSubject: site => `Nous avons remboursé votre commande · ${site}`,
-    refundIntro: amount => `Nous vous avons remboursé ${amount}. Le montant arrivera sur le même moyen de paiement d'ici quelques jours. La facture rectificative est jointe en PDF.`
+    refundIntro: amount => `Nous vous avons remboursé ${amount}. Le montant arrivera sur le même moyen de paiement d'ici quelques jours. La facture rectificative est jointe en PDF.`,
+    recoverySubject: site => `Pouvons-nous vous aider à finaliser votre achat ? · ${site}`,
+    recoveryIntro: 'Vous n’avez pas terminé votre achat. Nous avons conservé votre panier : vous pouvez le finaliser quand vous voulez avec le bouton ci-dessous.',
+    recoveryButton: 'Finaliser mon achat',
+    recoveryUntil: date => `Le lien est valable jusqu’au ${date}.`,
+    recoveryHelp: 'Une question sur la commande, la livraison ou le paiement ? Répondez à cet e-mail et nous vous aiderons.',
+    recoveryWhy: 'Nous vous écrivons parce que vous avez coché la case pour être prévenu si vous ne terminiez pas votre achat. C’est le seul rappel que vous recevrez pour ce panier.'
   },
   it: {
     subject: site => `Abbiamo ricevuto il tuo ordine · ${site}`,
@@ -152,7 +176,13 @@ const BUYER = Object.freeze({
     shippedIntro: 'Abbiamo spedito il tuo ordine.',
     tracking: 'Tracciamento',
     refundSubject: site => `Abbiamo rimborsato il tuo ordine · ${site}`,
-    refundIntro: amount => `Ti abbiamo rimborsato ${amount}. L'importo arriverà sullo stesso metodo di pagamento entro qualche giorno. In allegato la nota di credito in PDF.`
+    refundIntro: amount => `Ti abbiamo rimborsato ${amount}. L'importo arriverà sullo stesso metodo di pagamento entro qualche giorno. In allegato la nota di credito in PDF.`,
+    recoverySubject: site => `Ti aiutiamo a completare l’acquisto? · ${site}`,
+    recoveryIntro: 'Non hai completato l’acquisto. Abbiamo salvato il tuo carrello: puoi completarlo quando vuoi con il pulsante qui sotto.',
+    recoveryButton: 'Completa l’acquisto',
+    recoveryUntil: date => `Il link funziona fino al ${date}.`,
+    recoveryHelp: 'Hai domande sull’ordine, sulla spedizione o sul pagamento? Rispondi a questa email e ti aiutiamo.',
+    recoveryWhy: 'Ti scriviamo perché hai selezionato la casella per ricevere un avviso se non completavi l’acquisto. È l’unico avviso che riceverai per questo carrello.'
   },
   pt: {
     subject: site => `Recebemos a tua encomenda · ${site}`,
@@ -181,7 +211,13 @@ const BUYER = Object.freeze({
     shippedIntro: 'Enviámos a tua encomenda.',
     tracking: 'Seguimento',
     refundSubject: site => `Reembolsámos a tua encomenda · ${site}`,
-    refundIntro: amount => `Reembolsámos ${amount}. O valor chega ao mesmo meio de pagamento dentro de alguns dias. Enviamos em anexo a fatura retificativa em PDF.`
+    refundIntro: amount => `Reembolsámos ${amount}. O valor chega ao mesmo meio de pagamento dentro de alguns dias. Enviamos em anexo a fatura retificativa em PDF.`,
+    recoverySubject: site => `Podemos ajudar-te a terminar a compra? · ${site}`,
+    recoveryIntro: 'Não terminaste a tua compra. Guardámos o teu carrinho: podes concluí-la quando quiseres com o botão abaixo.',
+    recoveryButton: 'Terminar a compra',
+    recoveryUntil: date => `A ligação funciona até ${date}.`,
+    recoveryHelp: 'Tens alguma dúvida sobre a encomenda, o envio ou o pagamento? Responde a este e-mail e ajudamos-te.',
+    recoveryWhy: 'Escrevemos-te porque marcaste a caixa para te avisarmos se não terminasses a compra. É o único aviso que vais receber sobre este carrinho.'
   }
 })
 
