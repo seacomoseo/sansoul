@@ -21,11 +21,16 @@
           "url" .RelPermalink
           "price" .Params.price
           "quote" (eq .Params.commerce_quote true)
+          "weight" .Params.commerce_weight_kg
           "image" $thumb
         ) -}}
       {{- end -}}
     {{- end -}}
-    <div class="commerce" data-commerce-root data-commerce-store="{{ site.BaseURL }}" data-commerce-currency="{{ $currency }}" data-commerce-checkout-approved="{{ if eq .checkout_approved true }}true{{ else }}false{{ end }}">
+    {{- /* When the cart offers the quote form besides a blocked checkout (commerce/quote-settings). */ -}}
+    {{- $quote := partial "commerce/quote-settings" . -}}
+    {{- $offer := dict -}}
+    {{- if $quote.enabled }}{{ $offer = $quote.when }}{{ end }}
+    <div class="commerce" data-commerce-root data-commerce-quote-when="{{ $offer | jsonify }}" data-commerce-store="{{ site.BaseURL }}" data-commerce-currency="{{ $currency }}" data-commerce-checkout-approved="{{ if eq .checkout_approved true }}true{{ else }}false{{ end }}">
       <button class="btn btn--dot commerce__cart-trigger" type="button" data-commerce-open aria-haspopup="dialog" aria-expanded="false" aria-controls="commerce-drawer" aria-label="{{ i18n "commerce_open_cart" }}" hidden>
         {{- partial "icon" (dict "icon" "shopping_cart") -}}
         <b>{{ i18n "commerce_open_cart" }}</b>

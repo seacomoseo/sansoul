@@ -1,6 +1,6 @@
 {{ $i := hugo.Data.utilities.collections.icons }}
 
-{{ return slice
+{{ $files := slice
   (dict "file" "data/config.yml"     "name" `config`    "label" .config      "icon" $i.config    "editor" (dict "preview" false) "fields" `~config`    )
   (dict "file" "data/langs.yml"      "name" `langs`     "label" .langs       "icon" $i.langs     "editor" (dict "preview" false) "fields" `~langs`     )
   (dict "file" "data/styles.yml"     "name" `styles`    "label" .styles      "icon" $i.styles    "editor" (dict "preview" false) "fields" `~styles`    )
@@ -13,3 +13,8 @@
   (dict "file" "assets/_custom.scss" "name" `css`       "label" `CSS`        "icon" $i.css       "editor" (dict "preview" false) "fields" `~custom_css`)
   (dict "file" "assets/custom.js"    "name" `js`        "label" `JS`         "icon" $i.js        "editor" (dict "preview" false) "fields" `~custom_js` )
 }}
+{{/* Cart quote request settings (14.35), only for shops with commerce. */}}
+{{ if eq hugo.Data.commerce.enabled true }}
+  {{ $files = $files | append (dict "file" "data/commerce_quote.yml" "name" `commerce_quote_settings` "label" .commerce_quote_file "icon" $i.commerce_quote "editor" (dict "preview" false) "fields" `~commerce_quote`) }}
+{{ end }}
+{{ return $files }}

@@ -186,6 +186,33 @@ page_seo_noindex: No Index
 page_seo_noindex_hint: Prevents Google from indexing the page (recommended if all content is copied from another website)
 page_llms: LLMs
 page_llms_hint: Fields for LLMs
+commerce_quote_file: Cart quote
+commerce_quote_enabled: Offer «Request a quote»
+commerce_quote_enabled_hint: "Yes: the cart has a quote request form (it reaches the «Forms» panel and, with invoices, «Orders → Quotes»). No: no form, and the button of quote-only products goes to the contact link."
+commerce_quote_when: When the button shows
+commerce_quote_when_hint: Besides when the order cannot be paid (below). One condition is enough. With none, the button only shows when the order cannot be paid.
+commerce_quote_always: Whenever the cart has items
+commerce_quote_units_over: With more than these units
+commerce_quote_units_over_hint: "Total number of items. 0 or empty: not used."
+commerce_quote_weight_over_kg: With more than these kilos
+commerce_quote_weight_over_kg_hint: "Total weight in kg from each product weight; a product without weight counts as heavy. 0 or empty: not used."
+commerce_quote_postal_prefixes: For these postal codes
+commerce_quote_postal_prefixes_hint: "Start of the postal code the buyer types to calculate shipping (e.g. 35). One per line."
+commerce_quote_blocked: Open the form when the order cannot be paid
+commerce_quote_blocked_hint: "When the shipping calculation does not allow paying (no flat rate for the destination, too many units or too heavy), the cart shows «Request a quote». Yes: it opens this form. No: it goes to the contact link."
+commerce_quote_fields: Form fields
+commerce_quote_fields_hint: Name, email, country and postal code are always asked. The rest, as you choose. If checkout asks for the phone, it is required here too.
+commerce_quote_mode_required: Required
+commerce_quote_mode_optional: Optional
+commerce_quote_mode_hidden: Do not ask
+commerce_quote_phone: Phone
+commerce_quote_address: Shipping address
+commerce_quote_locality: City
+commerce_quote_comments: Comments
+commerce_quote_intro: Text above the form
+commerce_quote_intro_hint: Optional. Empty shows the usual text.
+commerce_quote_contact_url: Contact link
+commerce_quote_contact_url_hint: "Where «Request a quote» goes when there is no form and on quote-only products. Empty: the home contact section (/#contacto). Examples: /contact/ or https://wa.me/34600000000."
 page_llms_title: Title
 page_llms_desc: Description
 page_llms_hide: Hide

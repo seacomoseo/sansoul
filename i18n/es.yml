@@ -278,6 +278,7 @@ commerce_postal_code: Código postal
 commerce_calculate: Calcular
 commerce_quoting: Calculando el total…
 commerce_tax_included: IVA incluido
+commerce_tax_removed: IVA descontado
 commerce_quote_required: Para este destino o pedido preparamos un presupuesto. Escríbenos y te lo enviamos.
 commerce_invalid_postal_code: Introduce un código postal válido.
 commerce_quote_needed: Calcula el envío y el total antes de pagar.

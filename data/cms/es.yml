@@ -186,6 +186,33 @@ page_seo_noindex: No Index
 page_seo_noindex_hint: Evita que google indexe la página (recomendado marcar si todo el contenido está copiado de otra web)
 page_llms: LLMs
 page_llms_hint: Campos para LLMs
+commerce_quote_file: Presupuesto del carrito
+commerce_quote_enabled: Ofrecer «Solicitar presupuesto»
+commerce_quote_enabled_hint: "Sí: el carrito tiene un formulario para pedir presupuesto (llega al panel «Formularios» y, con facturas, a «Pedidos → Presupuestos»). No: no hay formulario y el botón de los productos «solo con presupuesto» lleva al enlace de contacto."
+commerce_quote_when: Cuándo aparece el botón
+commerce_quote_when_hint: Además de cuando no se puede pagar (abajo). Basta con que se cumpla una condición. Sin ninguna, el botón solo sale cuando no se puede pagar.
+commerce_quote_always: Siempre que haya algo en el carrito
+commerce_quote_units_over: Con más de estas unidades
+commerce_quote_units_over_hint: "Número total de artículos. 0 o vacío: no se usa."
+commerce_quote_weight_over_kg: Con más de estos kilos
+commerce_quote_weight_over_kg_hint: "Peso total en kg según el peso de cada producto; un producto sin peso cuenta como pesado. 0 o vacío: no se usa."
+commerce_quote_postal_prefixes: Para estos códigos postales
+commerce_quote_postal_prefixes_hint: "Inicio del código postal que escribe el comprador para calcular el envío (p. ej. 35 para Las Palmas). Uno por línea."
+commerce_quote_blocked: Abrir el formulario cuando no se puede pagar
+commerce_quote_blocked_hint: "Cuando el cálculo del envío no deja pagar (destino sin envío fijo, demasiadas unidades o peso), el carrito muestra «Solicitar presupuesto». Sí: abre este formulario. No: lleva al enlace de contacto."
+commerce_quote_fields: Campos del formulario
+commerce_quote_fields_hint: Nombre, correo, país y código postal se piden siempre. El resto, como elijas. Si pides el teléfono al pagar, aquí también es obligatorio.
+commerce_quote_mode_required: Obligatorio
+commerce_quote_mode_optional: Opcional
+commerce_quote_mode_hidden: No pedir
+commerce_quote_phone: Teléfono
+commerce_quote_address: Dirección de envío
+commerce_quote_locality: Localidad
+commerce_quote_comments: Comentarios
+commerce_quote_intro: Texto sobre el formulario
+commerce_quote_intro_hint: Opcional. Vacío, sale el texto de siempre.
+commerce_quote_contact_url: Enlace de contacto
+commerce_quote_contact_url_hint: "Adónde lleva «Solicitar presupuesto» cuando no hay formulario y en los productos «solo con presupuesto». Vacío: la sección de contacto de la portada (/#contacto). Ejemplos: /contacto/ o https://wa.me/34600000000."
 page_llms_title: Título
 page_llms_desc: Descripción
 page_llms_hide: Ocultar

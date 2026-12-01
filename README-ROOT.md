@@ -692,15 +692,37 @@ Durante `sh do build`, el tema genera el catálogo antes de la compilación Hugo
 
 ### Textos visibles y avisos de pedidos
 
-`notes` (opcional) en `data/commerce.yml` añade una línea Markdown bajo el botón de compra de la ficha (`product`) y un aviso destacado en el carrito (`cart`), en la parte con scroll del cajón y en la columna de la página del carrito, encima de las casillas opcionales: IVA incluido, condiciones de envío, destinos con presupuesto. Cada valor es un texto o un mapa idioma → texto; son solo informativos y no cambian el cálculo, que sigue saliendo de `totals_policy`. `cart_quote: true` añade al aviso del carrito un botón «Solicitar presupuesto» que abre, en el mismo cajón, un formulario de presupuesto (formulario Worker `form-presupuesto`: requiere el backend de formularios con proveedor). El navegador envía solo IDs y cantidades; el Worker completa nombre, referencia, precio, peso y el motivo del presupuesto desde el catálogo, el aviso al propietario lleva la tabla con enlaces a las fichas y el envío sale en el panel «Formularios». Sin `cart_quote`, el botón que aparece cuando el cálculo exige presupuesto enlaza a `#contacto`. En el pie fijo del cajón quedan solo el total, la casilla obligatoria de condiciones (`checkout_terms`) y el pago.
+`notes` (opcional) en `data/commerce.yml` añade una línea Markdown bajo el botón de compra de la ficha (`product`) y un aviso destacado en el carrito (`cart`), en la parte con scroll del cajón y en la columna de la página del carrito, encima de las casillas opcionales: IVA incluido, condiciones de envío, destinos con presupuesto. Cada valor es un texto o un mapa idioma → texto; son solo informativos y no cambian el cálculo, que sigue saliendo de `totals_policy`. En el pie fijo del cajón quedan solo el total, la casilla obligatoria de condiciones (`checkout_terms`) y el pago.
 
 ```yaml
-cart_quote: true    # «Solicitar presupuesto»: formulario de presupuesto en el cajón del carrito
 notes:
   product: "IVA incluido. Envío a península y Baleares: 12,05 €."
   cart:
     es: "Otros destinos o más de 2 kg: pide presupuesto."
 ```
+
+#### Presupuesto del carrito (`data/commerce_quote.yml`)
+
+El formulario «Solicitar presupuesto» del carrito (formulario Worker `form-presupuesto`: requiere el backend de formularios con proveedor) se configura en `data/commerce_quote.yml`, que el CMS muestra en **Ajustes → Presupuesto del carrito** cuando la tienda tiene comercio. El navegador envía solo IDs y cantidades; el Worker completa nombre, referencia, precio, peso y el motivo del presupuesto desde el catálogo, el aviso al propietario lleva la tabla con enlaces a las fichas y el envío sale en el panel «Formularios» (y, con facturas y panel, en «Pedidos → Presupuestos»).
+
+```yaml
+enabled: true            # hay formulario de presupuesto en el cajón del carrito
+when:                    # cuándo sale el botón en el aviso del carrito (basta una condición)
+  always: false          # siempre que haya artículos
+  units_over: 10         # más de 10 unidades (0 = no se usa)
+  weight_over_kg: 5      # más de 5 kg (un producto sin peso cuenta como pesado)
+  postal_prefixes: ['35', '38']   # código postal que escribe el comprador para calcular el envío
+blocked: true            # cuando el servidor no deja pagar (destino excluido, límites), el botón abre el formulario
+fields:                  # nombre, correo, país y código postal se piden siempre
+  phone: optional        # required, optional o hidden (checkout_phone: true lo hace obligatorio)
+  address: optional
+  locality: optional
+  comments: optional
+intro: ""                # texto propio sobre el formulario (vacío: el de siempre)
+contact_url: /#contacto  # sin formulario y en productos «solo con presupuesto» (commerce_quote: true)
+```
+
+Las condiciones de `when` solo deciden cuándo se **ofrece** el botón; quien bloquea el pago es `totals_policy` (destinos excluidos, `max_units`, `max_weight_kg`). Cuando el servidor no deja pagar, el carrito muestra siempre «Solicitar presupuesto»: abre el formulario si `enabled` y `blocked`, y si no, lleva a `contact_url`. Con `enabled: false` no hay formulario. Si el archivo dice `enabled`, manda sobre `cart_quote` de `data/commerce.yml`; `cart_quote: true` sin archivo sigue funcionando como antes (botón siempre en el aviso). El build rechaza claves o valores desconocidos.
 
 El cron del Worker (el mismo de formularios, cada 15 minutos) envía a la tienda un correo por cada evento del outbox (`payment.paid`, reembolsos y excepciones) cuando hay `COMMERCE_NOTIFY_TO` (una o varias direcciones separadas por comas, en `worker_vars`) y una cuenta de correo del sitio (página «Correo» del CMS: tipos «Avisos de pedidos» y «Correos al comprador»; si no hay ruta, `COMMERCE_NOTIFY_ACCOUNT`, la cuenta por defecto o `FORMS_GMAIL_DEFAULT`; ver [mail/README.md](mail/README.md)). La copia de facturas en Drive usa la cuenta Gmail del tipo «Archivos en Drive». Por defecto el correo lleva pedido, identificador de pago, artículos, totales y código postal de destino; nombre, contacto y dirección se consultan en el panel de Stripe o en `admin/orders`, para no dejar datos personales en el buzón emisor (para recibirlos por correo y con factura, ver «Avisos completos y factura PDF»). Si el envío falla, el evento queda pendiente con reintentos y el código del proveedor en `last_error` (p. ej. `gmail_grant_invalid`). Un binding `COMMERCE_NOTIFIER` tiene prioridad sobre el correo. La conciliación sigue siendo manual (`admin/reconcile`).
 
@@ -776,7 +798,7 @@ Cómo funciona, en llano:
 
 ### Presupuestos y factura proforma
 
-Con `cart_quote: true`, `invoice` y `admin_panel: true`, el panel de pedidos (`/admin/orders/`) tiene la pestaña **«Presupuestos»**: las solicitudes del carrito pendientes y las proformas hechas. Requiere la migración D1 `0011_quotes.sql` (el CI la aplica).
+Con el presupuesto del carrito activo (`data/commerce_quote.yml` o `cart_quote: true`) o una clave `quotes`, más `invoice` y `admin_panel: true`, el panel de pedidos (`/admin/orders/`) tiene la pestaña **«Presupuestos»**: las solicitudes del carrito pendientes y las proformas hechas. Requiere la migración D1 `0011_quotes.sql` (el CI la aplica).
 
 ```yaml
 quotes:                      # opcional: sin la clave, valores por defecto
@@ -786,7 +808,7 @@ quotes:                      # opcional: sin la clave, valores por defecto
     holder: Nombre del titular        # opcional; por defecto invoice.seller.name
     payment_text: Pagado por transferencia bancaria   # opcional: texto en la factura
   note: Texto fijo al pie de cada proforma (opcional)
-  # enabled: false           # desactiva las proformas aunque haya cart_quote
+  # enabled: false           # desactiva las proformas aunque haya presupuesto en el carrito
 ```
 
 Cómo funciona:
@@ -870,6 +892,28 @@ El outbox de D1 conserva fallos y programa reintentos con espera creciente. Disp
 
 Stripe Checkout solicita dirección de entrega únicamente cuando la política y la lista de destinos aprobados la permiten; no se inventan destinos, tarifas ni IVA. El webhook valida y persiste en `order_delivery_details` solo el contacto y dirección devueltos por Stripe. Solo pedidos/exportación administrativos autenticados exponen esos datos; el status del comprador devuelve exclusivamente ID y estado. `ship` exige destinatario, calle, localidad, código postal y país; si faltan, devuelve `delivery_details_missing`. Los webhooks no encontrados guardan un resumen sin PII y el outbox/errores no incluye dirección o contacto. El carrito del frontend conserva únicamente IDs/cantidades: hasta que destinos y políticas estén aprobados, no añadas captura de dirección en UI ni la guardes en URL, analytics o `localStorage`; Stripe Checkout es el punto de captura previsto cuando se autorice. `delivery_retention_days` (entero de 30 a 3650; por defecto 2192, seis años como pedidos y facturas, porque el RGPD exige fijar un plazo: arts. 5.1.e y 13.2.a) fija los días que se conservan dirección y contacto de entrega tras cerrarse el pedido (enviado, cancelado, reembolsado, caducado o fallido; cuenta desde su última actualización). El cron del Worker los borra en lotes acotados; el pedido, importes y estados se conservan para la contabilidad, y las exportaciones protegidas, que se generan desde D1, dejan de incluirlos. Sin `privacy_retention.delivery`, el shortcode `commerce-privacy` escribe el plazo a partir de este valor; si pones un texto propio, debe coincidir con él.
 
+#### Zonas por código postal (`zones`, 14.35)
+
+Un destino de `totals_policy` puede tener zonas: prefijos postales del mismo país con su propio IVA y envío. Sirve, por ejemplo, para que Canarias, Ceuta y Melilla compren directamente sin IVA en vez de ir a presupuesto. `remove_included_percent` en un `tax` quita del precio el IVA que ya incluye antes de aplicar el modo de la regla: con precios con el 21 % incluido, `{ mode: exempt, remove_included_percent: 21 }` cobra 22,90 € como 18,93 € exento (se redondea por unidad para que Stripe cobre precio × cantidad exacto). También vale en el `tax` del envío (6 € → 4,96 €) o con `mode: exclusive` y otro tipo (p. ej. un impuesto local sobre el precio sin IVA).
+
+```yaml
+totals_policy:
+  version: tienda-2026-12
+  destinations:
+    ES:
+      tax: { mode: inclusive, rate_percent: 21 }
+      excluded_postal_prefixes: []          # siguen yendo a presupuesto
+      shipping: { amount: 6, tax: { mode: inclusive, rate_percent: 21 } }
+      zones:
+        - name: canarias-ceuta-melilla      # minúsculas, números y guiones
+          postal_prefixes: ['35', '38', '51', '52']
+          tax: { mode: exempt, remove_included_percent: 21 }
+          shipping: { amount: 6, tax: { mode: exempt } }
+          # tax_by_sku y max_units/max_weight_kg en shipping, como en el destino
+```
+
+Reglas: los prefijos de dos zonas no pueden solaparse ni caer dentro de un prefijo excluido (sí se puede excluir un prefijo más largo dentro de una zona). Fuera de las zonas se aplica la regla del país, y el pedido guarda como excluidos los prefijos de todas las zonas; dentro de una zona, el pedido guarda sus prefijos como obligatorios. Así el webhook comprueba que el código postal de la dirección de Stripe cae donde se cotizó; si no, el pedido queda en revisión (`payment.destination_review`), igual que un destino excluido. El pedido guarda los precios cobrados (`unitAmountMinor`) y el de catálogo (`catalogUnitAmountMinor`); la factura y los avisos usan los cobrados y, con líneas exentas, imprimen `invoice.exempt_note`. El carrito muestra el subtotal de catálogo, la fila «IVA descontado» y el total. En las proformas, «Exento de IVA» con una tienda de IVA incluido pone a los productos del catálogo su precio sin IVA (portes y descuento van como se escriban).
+
 El generador usa un parser YAML completo para `data/commerce.yml` y el front matter de productos: errores, claves duplicadas y tipos incorrectos detienen el build. Con comercio activo, cada producto necesita `commerce_id` estable, `sku` único en mayúsculas y `commerce_active` booleano; no se inventan ni corrigen identificadores. Los precios se convierten a céntimos desde su texto decimal exacto.
 
 ### Catálogo, carrito e identidades
@@ -878,7 +922,8 @@ El generador usa un parser YAML completo para `data/commerce.yml` y el front mat
 un panel de carrito compartido. El CMS ES/EN añade `commerce_id`, `sku`,
 `commerce_active` y `commerce_quote` opcionales (`required: false`); el build exige
 los datos válidos cuando se activa comercio. `commerce_quote: true` sustituye la
-compra por un enlace a `#contacto`, sin inventar un precio. El carrito guarda solo
+compra por un enlace «Solicitar presupuesto» a `contact_url` de
+`data/commerce_quote.yml` (por defecto `/#contacto`), sin inventar un precio. El carrito guarda solo
 UUID/cantidad, nunca datos de entrega; sus importes son informativos y el backend
 vuelve a validar el catálogo autorizado. Subtotal no equivale a total aprobado.
 

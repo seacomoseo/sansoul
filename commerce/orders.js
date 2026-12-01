@@ -33,15 +33,20 @@ function inventoryExceptionOutbox (db, now, orderId = null, eventGuard = '', eve
 function destinationGateStatements (db, order, snapshot, now, eventGuard, eventArgs) {
   const destination = snapshot?.totals?.destination
   if (!destination || !/^[A-Z]{2}$/.test(destination.country || '') || !Array.isArray(destination.excludedPostalPrefixes)) return []
-  const prefixes = destination.excludedPostalPrefixes.filter(prefix => typeof prefix === 'string' && /^[0-9]{1,5}$/.test(prefix))
+  const valid = prefix => typeof prefix === 'string' && /^[0-9]{1,5}$/.test(prefix)
+  const prefixes = destination.excludedPostalPrefixes.filter(valid)
+  // A postal zone (14.35) also requires one of its prefixes; a malformed list matches nothing.
+  const included = Array.isArray(destination.includedPostalPrefixes) ? destination.includedPostalPrefixes.filter(valid) : null
+  const includedSql = included === null ? '' : included.length ? `AND (${included.map(() => 'substr(details.postal_code, 1, ?) = ?').join(' OR ')})` : 'AND 0'
   const hasAddress = 'EXISTS (SELECT 1 FROM order_delivery_details AS details WHERE details.order_id = orders.id AND details.country_code IS NOT NULL)'
   const eligible = `EXISTS (
     SELECT 1 FROM order_delivery_details AS details
     WHERE details.order_id = orders.id AND details.country_code = ? AND details.postal_code IS NOT NULL
       AND ${destination.anyPostalCode === true ? '1' : postalCodeSql(destination.country, 'details.postal_code')}
       ${prefixes.map(() => 'AND substr(details.postal_code, 1, ?) <> ?').join(' ')}
+      ${includedSql}
   )`
-  const eligibleArgs = [destination.country, ...prefixes.flatMap(prefix => [prefix.length, prefix])]
+  const eligibleArgs = [destination.country, ...prefixes.flatMap(prefix => [prefix.length, prefix]), ...(included || []).flatMap(prefix => [prefix.length, prefix])]
   const outOfZone = `${hasAddress} AND NOT ${eligible}`
   const event = type => {
     const eventKey = `${order.id}:${type}`

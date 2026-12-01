@@ -1,6 +1,7 @@
 {{/*
 Partial: commerce/quote-view
-Purpose: Quote request inside the cart drawer (data/commerce.yml `cart_quote: true`): a second view of
+Purpose: Quote request inside the cart drawer (commerce/quote-settings: data/commerce_quote.yml or the
+  older `cart_quote: true`): a second view of
   the same dialog with the cart summary and a Worker form, so the buyer never leaves the page and the
   cart stays as it is.
 Context: hugo.Data.commerce (the shell passes it as dot).
@@ -10,8 +11,9 @@ Renders: <section data-commerce-quote-view> with the summary, the form (blocks/f
 Side effects: Publishes one form policy per language, keyed to the cart page (or home), so the panel
   lists every request under one form whatever page it was sent from.
 */}}
+{{- $settings := partial "commerce/quote-settings" . -}}
 {{- with hugo.Data.commerce -}}
-  {{- if and (eq .enabled true) (eq .cart_quote true) -}}
+  {{- if and (eq .enabled true) $settings.enabled -}}
     {{- $page := site.GetPage "single/carrito" | default site.Home -}}
     {{- $countries := slice -}}
     {{- with .totals_policy }}{{ range $code, $_ := .destinations }}{{ $countries = $countries | append $code }}{{ end }}{{ end -}}
@@ -26,19 +28,45 @@ Side effects: Publishes one form policy per language, keyed to the cart page (or
       "comments" (i18n "commerce_quote_comments")
       "cart"     (i18n "commerce_quote_cart")
     -}}
+    {{- /* Name, email, country and postal code are always asked (the quote needs them); the rest
+         follows `fields` of the settings: required, optional or hidden. */ -}}
+    {{- $fields := $settings.fields -}}
+    {{- $optional := dict
+      "phone"    (dict "type" "tel"  "name" $names.phone    "autocomplete" "tel-national"   "fit" 2 "fit_vs" 2)
+      "address"  (dict "type" "text" "name" $names.address  "autocomplete" "street-address" "fit" 2 "fit_vs" 2)
+      "locality" (dict "type" "text" "name" $names.locality "autocomplete" "address-level2" "fit" 2 "fit_vs" 2)
+      "comments" (dict "type" "area" "name" $names.comments "fit" 2 "fit_vs" 2)
+    -}}
+    {{- $labels := dict
+      "phone"    (i18n "commerce_quote_phone_label")
+      "address"  (i18n "commerce_quote_address_label")
+      "locality" (i18n "commerce_quote_locality_label")
+      "comments" (i18n "commerce_quote_comments_label")
+    -}}
     {{- $inputs := slice
       (dict "type" "text"  "name" $names.name     "req" true "autocomplete" "name"         "fit" 2 "fit_vs" 2)
       (dict "type" "email" "name" $names.email    "req" true "autocomplete" "email"        "fit" 2 "fit_vs" 2)
-      (cond (eq .checkout_phone true)
-        (dict "type" "tel" "name" $names.phone "req" true "label" (i18n "commerce_quote_phone_label") "autocomplete" "tel-national" "fit" 2 "fit_vs" 2)
-        (dict "type" "tel" "name" $names.phone "autocomplete" "tel-national" "fit" 2 "fit_vs" 2))
-      (dict "type" "text"  "name" $names.country  "req" true "autocomplete" "country-name" "fit" 1 "fit_vs" 1)
-      (dict "type" "text"  "name" $names.postal   "req" true "autocomplete" "postal-code"  "fit" 1 "fit_vs" 1)
-      (dict "type" "text"  "name" $names.address  "label" (i18n "commerce_quote_address_label") "autocomplete" "street-address" "fit" 2 "fit_vs" 2)
-      (dict "type" "text"  "name" $names.locality "label" (i18n "commerce_quote_locality_label") "autocomplete" "address-level2" "fit" 2 "fit_vs" 2)
-      (dict "type" "area"  "name" $names.comments "label" (i18n "commerce_quote_comments_label") "fit" 2 "fit_vs" 2)
-      (dict "type" "hidden" "name" $names.cart)
     -}}
+    {{- range $key := slice "phone" "country" "postal" "address" "locality" "comments" -}}
+      {{- if eq $key "country" -}}
+        {{- $inputs = $inputs | append (dict "type" "text" "name" $names.country "req" true "autocomplete" "country-name" "fit" 1 "fit_vs" 1) -}}
+      {{- else if eq $key "postal" -}}
+        {{- $inputs = $inputs | append (dict "type" "text" "name" $names.postal "req" true "autocomplete" "postal-code" "fit" 1 "fit_vs" 1) -}}
+      {{- else -}}
+        {{- $mode := index $fields $key -}}
+        {{- if eq $mode "required" -}}
+          {{- /* The phone keeps its «why» label when required; the other labels say «optional». */ -}}
+          {{- $input := merge (index $optional $key) (dict "req" true) -}}
+          {{- if eq $key "phone" }}{{ $input = merge $input (dict "label" (index $labels $key)) }}{{ end -}}
+          {{- $inputs = $inputs | append $input -}}
+        {{- else if eq $mode "optional" -}}
+          {{- $input := index $optional $key -}}
+          {{- if ne $key "phone" }}{{ $input = merge $input (dict "label" (index $labels $key)) }}{{ end -}}
+          {{- $inputs = $inputs | append $input -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end -}}
+    {{- $inputs = $inputs | append (dict "type" "hidden" "name" $names.cart) -}}
     {{- $form := dict
       "id"      "form-presupuesto"
       "action"  "worker"
@@ -66,7 +94,7 @@ Side effects: Publishes one form policy per language, keyed to the cart page (or
   </header>
   <div class="commerce__body">
     <div data-commerce-quote-ask>
-      <p class="commerce__quote-intro">{{ i18n "commerce_quote_intro" }}</p>
+      <p class="commerce__quote-intro">{{ with $settings.intro }}{{ . }}{{ else }}{{ i18n "commerce_quote_intro" }}{{ end }}</p>
       <div class="commerce__quote-summary">
         <ul class="commerce__quote-lines" data-commerce-quote-lines></ul>
         <dl class="commerce__summary">
