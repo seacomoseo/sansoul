@@ -116,6 +116,40 @@ function buildProducts (root, currency, minorUnit) {
   return [...byId.values()].filter(product => product.active).sort((a, b) => a.id.localeCompare(b.id))
 }
 
+const QUOTE_SETTINGS_KEYS = ['enabled', 'when', 'blocked', 'fields', 'contact_url', 'intro']
+const QUOTE_WHEN_KEYS = ['always', 'units_over', 'weight_over_kg', 'postal_prefixes']
+const QUOTE_FIELD_KEYS = ['phone', 'address', 'locality', 'comments']
+
+// Cart quote request settings (14.35), edited in the CMS. Validated here so a bad save stops the
+// build with a clear message instead of a broken form.
+function readQuoteSettings (root) {
+  const path = resolve(root, 'data/commerce_quote.yml')
+  let text
+  try {
+    text = readFileSync(path, 'utf8')
+  } catch (error) {
+    if (error.code === 'ENOENT') return {}
+    throw error
+  }
+  // An empty or comments-only file (the CMS can leave one) means defaults.
+  if (!text.split('\n').some(line => line.trim() && !line.trim().startsWith('#'))) return {}
+  const values = parseYaml(text, path).values
+  if (values === null || values === undefined) return {}
+  const error = message => { throw new Error(`data/commerce_quote.yml: ${message}`) }
+  if (!plainObject(values) || Object.keys(values).some(key => !QUOTE_SETTINGS_KEYS.includes(key))) error('unknown_key')
+  for (const key of ['enabled', 'blocked']) if (values[key] !== undefined && values[key] !== null && typeof values[key] !== 'boolean') error(`${key}_must_be_boolean`)
+  const when = values.when ?? {}
+  if (!plainObject(when) || Object.keys(when).some(key => !QUOTE_WHEN_KEYS.includes(key))) error('invalid_when')
+  if (when.always !== undefined && when.always !== null && typeof when.always !== 'boolean') error('invalid_when_always')
+  if (when.units_over !== undefined && when.units_over !== null && !(Number.isSafeInteger(when.units_over) && when.units_over >= 0)) error('invalid_when_units_over')
+  if (when.weight_over_kg !== undefined && when.weight_over_kg !== null && !(typeof when.weight_over_kg === 'number' && when.weight_over_kg >= 0)) error('invalid_when_weight_over_kg')
+  if (when.postal_prefixes !== undefined && when.postal_prefixes !== null && !(Array.isArray(when.postal_prefixes) && when.postal_prefixes.every(prefix => typeof prefix === 'string' && /^[0-9A-Z]{1,8}$/i.test(prefix)))) error('invalid_when_postal_prefixes')
+  const fields = values.fields ?? {}
+  if (!plainObject(fields) || Object.entries(fields).some(([key, value]) => !QUOTE_FIELD_KEYS.includes(key) || !['required', 'optional', 'hidden', null, undefined].includes(value))) error('invalid_fields')
+  if (values.contact_url !== undefined && values.contact_url !== null && (typeof values.contact_url !== 'string' || !/^(\/|#|https:\/\/)/.test(values.contact_url))) error('invalid_contact_url')
+  return values
+}
+
 function readCommerceConfig (root) {
   const path = resolve(root, 'data/commerce.yml')
   try {
@@ -127,7 +161,8 @@ function readCommerceConfig (root) {
 }
 
 const POLICY_KEYS = ['version', 'destinations']
-const DESTINATION_KEYS = ['tax', 'shipping', 'excluded_postal_prefixes', 'tax_by_sku']
+const DESTINATION_KEYS = ['tax', 'shipping', 'excluded_postal_prefixes', 'tax_by_sku', 'zones']
+const ZONE_KEYS = ['name', 'postal_prefixes', 'tax', 'shipping', 'tax_by_sku']
 const SHIPPING_KEYS = ['amount', 'tax', 'max_weight_kg', 'max_units']
 
 function plainObject (value) {
@@ -147,9 +182,41 @@ function decimal (value, scale, error) {
 // exact integer policy that totals.js validates. Unknown keys are rejected.
 function compileTax (tax) {
   const error = 'data/commerce.yml: invalid_totals_policy_tax'
-  if (!plainObject(tax) || Object.keys(tax).some(key => !['mode', 'rate_percent'].includes(key))) throw new Error(error)
+  if (!plainObject(tax) || Object.keys(tax).some(key => !['mode', 'rate_percent', 'remove_included_percent'].includes(key))) throw new Error(error)
   if (!['inclusive', 'exclusive', 'exempt'].includes(tax.mode)) throw new Error(error)
-  return { mode: tax.mode, rateBps: tax.mode === 'exempt' ? 0 : decimal(tax.rate_percent, 2, error) }
+  const compiled = { mode: tax.mode, rateBps: tax.mode === 'exempt' ? 0 : decimal(tax.rate_percent, 2, error) }
+  // 14.35: take out of the catalog price the tax it already includes (prices with VAT sold without VAT).
+  if (tax.remove_included_percent !== undefined) compiled.removeIncludedBps = decimal(tax.remove_included_percent, 2, error)
+  return compiled
+}
+
+function compileShipping (source, minorUnit, error) {
+  if (!plainObject(source) || Object.keys(source).some(key => !SHIPPING_KEYS.includes(key))) throw new Error(error)
+  const shipping = { amountMinor: decimal(source.amount, minorUnit, error), tax: compileTax(source.tax) }
+  if (source.max_weight_kg !== undefined) shipping.maxWeightGrams = decimal(source.max_weight_kg, 3, error)
+  if (source.max_units !== undefined) shipping.maxUnits = source.max_units
+  return shipping
+}
+
+function compileTaxBySku (source, error) {
+  if (!plainObject(source)) throw new Error(error)
+  return Object.fromEntries(Object.entries(source).map(([sku, tax]) => [sku, compileTax(tax)]))
+}
+
+// 14.35: postal zones inside a country (e.g. Canarias, Ceuta and Melilla) with their own tax and shipping.
+function compileZones (source, minorUnit, error) {
+  if (!Array.isArray(source)) throw new Error(error)
+  return source.map(zone => {
+    if (!plainObject(zone) || Object.keys(zone).some(key => !ZONE_KEYS.includes(key))) throw new Error(error)
+    const compiled = {
+      name: zone.name,
+      postalPrefixes: zone.postal_prefixes,
+      tax: compileTax(zone.tax),
+      shipping: compileShipping(zone.shipping, minorUnit, error)
+    }
+    if (zone.tax_by_sku !== undefined) compiled.taxBySku = compileTaxBySku(zone.tax_by_sku, error)
+    return compiled
+  })
 }
 
 function compileTotalsPolicy (config, currency, minorUnit) {
@@ -159,16 +226,12 @@ function compileTotalsPolicy (config, currency, minorUnit) {
   if (!plainObject(source) || Object.keys(source).some(key => !POLICY_KEYS.includes(key)) || !plainObject(source.destinations)) throw new Error(error)
   const destinations = {}
   for (const [country, rule] of Object.entries(source.destinations)) {
-    if (!plainObject(rule) || Object.keys(rule).some(key => !DESTINATION_KEYS.includes(key)) || !plainObject(rule.shipping)) throw new Error(error)
-    if (Object.keys(rule.shipping).some(key => !SHIPPING_KEYS.includes(key))) throw new Error(error)
-    const shipping = { amountMinor: decimal(rule.shipping.amount, minorUnit, error), tax: compileTax(rule.shipping.tax) }
-    if (rule.shipping.max_weight_kg !== undefined) shipping.maxWeightGrams = decimal(rule.shipping.max_weight_kg, 3, error)
-    if (rule.shipping.max_units !== undefined) shipping.maxUnits = rule.shipping.max_units
+    if (!plainObject(rule) || Object.keys(rule).some(key => !DESTINATION_KEYS.includes(key))) throw new Error(error)
+    const shipping = compileShipping(rule.shipping, minorUnit, error)
     const compiled = { tax: compileTax(rule.tax), shipping, excludedPostalPrefixes: rule.excluded_postal_prefixes ?? [] }
-    if (rule.tax_by_sku !== undefined) {
-      if (!plainObject(rule.tax_by_sku)) throw new Error(error)
-      compiled.taxBySku = Object.fromEntries(Object.entries(rule.tax_by_sku).map(([sku, tax]) => [sku, compileTax(tax)]))
-    }
+    if (rule.tax_by_sku !== undefined) compiled.taxBySku = compileTaxBySku(rule.tax_by_sku, error)
+    // An empty list (the CMS saves one) means no zones.
+    if (rule.zones !== undefined && rule.zones !== null && !(Array.isArray(rule.zones) && rule.zones.length === 0)) compiled.zones = compileZones(rule.zones, minorUnit, error)
     destinations[country] = compiled
   }
   const policy = { schemaVersion: 2, version: source.version, currency, minorUnit, destinations }
@@ -320,7 +383,10 @@ function makeCatalog (root) {
   if (config.order_documents !== undefined && typeof config.order_documents !== 'boolean') throw new Error('data/commerce.yml: order_documents_must_be_boolean')
   if (config.order_documents && !config.admin_panel) throw new Error('data/commerce.yml: order_documents_requires_admin_panel')
   if (config.cart_quote !== undefined && typeof config.cart_quote !== 'boolean') throw new Error('data/commerce.yml: cart_quote_must_be_boolean')
-  const quotes = compileQuotes(config.quotes, { cartQuote: config.cart_quote === true })
+  // data/commerce_quote.yml (CMS, 14.35) wins over the older cart_quote when it says enabled.
+  const quoteSettings = readQuoteSettings(root)
+  const cartQuote = typeof quoteSettings.enabled === 'boolean' ? quoteSettings.enabled : config.cart_quote === true
+  const quotes = compileQuotes(config.quotes, { cartQuote })
   const adminRepo = config.admin_panel ? panelRepository(root) : ''
   if (config.admin_panel && !adminRepo) throw new Error('data/commerce.yml: admin_panel_requires_repository')
   const optional = {

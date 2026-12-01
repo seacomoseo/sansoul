@@ -52,6 +52,7 @@ const TEXT = {
     taxStandard: rate => `IVA ${rate} %`,
     taxExempt: 'Exento de IVA',
     exemptHint: 'Canarias, Ceuta, Melilla y fuera de la UE suelen ir sin IVA. Confírmalo con tu asesoría.',
+    exemptNetHint: rate => `Sin IVA, los productos del catálogo pasan a su precio sin el ${rate} % (22,90 € → 18,93 €); portes y descuento van tal cual los escribas.`,
     delivery: 'Plazo de envío',
     deliveryPlaceholder: 'p. ej. 7-10 días laborables',
     validity: 'Validez (días)',
@@ -143,6 +144,7 @@ const TEXT = {
     taxStandard: rate => `VAT ${rate} %`,
     taxExempt: 'VAT exempt',
     exemptHint: 'Canary Islands, Ceuta, Melilla and outside the EU usually go without VAT. Check with your accountant.',
+    exemptNetHint: rate => `Without VAT, catalog products take their price without the ${rate} % (22.90 € → 18.93 €); shipping and discount stay as you type them.`,
     delivery: 'Delivery time',
     deliveryPlaceholder: 'e.g. 7-10 working days',
     validity: 'Valid for (days)',
@@ -210,6 +212,14 @@ function countryCode (value, fallback) {
   if (!text) return fallback
   const found = COUNTRIES.find(([code, es, en]) => fold(code) === text || fold(es) === text || fold(en) === text)
   return found ? found[0] : fallback
+}
+
+// Catalog prices include the shop's VAT when it is inclusive: a proforma without VAT
+// takes it out of them (22,90 € at 21 % → 18,93 €), the same rounding as totals.js.
+function catalogPrice (product, tax, setup) {
+  if (!Number.isSafeInteger(product?.price_minor)) return null
+  if (tax !== 'exempt' || setup.tax.mode !== 'inclusive' || !setup.tax.rateBps) return product.price_minor
+  return product.price_minor - Math.floor((2 * product.price_minor * setup.tax.rateBps + 10000 + setup.tax.rateBps) / (2 * (10000 + setup.tax.rateBps)))
 }
 
 function suggestedTax (country, postal) {
@@ -346,7 +356,11 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
     const names = tab.data.form?.fields || {}
     const country = countryCode(field(request.fields, names.country), setup.countries[0] || 'ES')
     const postal = field(request.fields, names.postal)
-    const lines = parseCart(field(request.fields, tab.data.form?.cart), setup.products)
+    const tax = suggestedTax(country, postal)
+    const lines = parseCart(field(request.fields, tab.data.form?.cart), setup.products).map(line => {
+      const product = setup.products.find(item => item.id === line.product_id)
+      return product ? { ...line, unit_minor: catalogPrice(product, tax, setup) ?? line.unit_minor } : line
+    })
     return {
       submission_id: request.id,
       language: setup.language,
@@ -354,7 +368,7 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
       lines: lines.length ? lines : [{ product_id: '', description: '', quantity: 1, unit_minor: 0 }],
       shipping_minor: 0,
       discount: null,
-      tax: suggestedTax(country, postal),
+      tax,
       delivery: '',
       note: '',
       validity_days: setup.validity_days,
@@ -500,7 +514,7 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
         const product = setup.products.find(item => item.id === row.product.value)
         if (product) {
           row.description.value = product.name
-          if (product.price_minor !== null) row.unit.value = formatInput(product.price_minor, unit, lang)
+          if (product.price_minor !== null) row.unit.value = formatInput(catalogPrice(product, inputs.tax.value, setup), unit, lang)
         }
         update()
       })
@@ -510,6 +524,16 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
       linesBody.append(row.node)
     }
     draft.lines.forEach(addLine)
+    // Switching VAT re-prices catalog lines that still show the catalog price.
+    let previousTax = inputs.tax.value
+    inputs.tax.addEventListener('change', () => {
+      for (const row of lineRows) {
+        const product = setup.products.find(item => item.id === row.product.value)
+        if (product && parseMoney(row.unit.value, unit) === catalogPrice(product, previousTax, setup)) row.unit.value = formatInput(catalogPrice(product, inputs.tax.value, setup), unit, lang)
+      }
+      previousTax = inputs.tax.value
+      update()
+    })
 
     function collect () {
       const percent = inputs.discountType.value === 'percent'
@@ -609,7 +633,7 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
         labelled(T.shipping, inputs.shipping), labelled(T.tax, inputs.tax),
         labelled(T.discount, h('span', { class: 'inline' }, inputs.discountType, inputs.discountValue)), labelled(T.validity, inputs.validity),
         labelled(T.delivery, inputs.delivery, true), labelled(T.note, inputs.note, true)),
-      h('p', { class: 'muted small' }, T.exemptHint),
+      h('p', { class: 'muted small' }, T.exemptHint, setup.tax.mode === 'inclusive' && setup.tax.rateBps ? ` ${T.exemptNetHint(String(setup.tax.rateBps / 100).replace('.', lang === 'es' ? ',' : '.'))}` : ''),
       h('label', { class: 'editor-check' }, inputs.invoice, h('span', {}, T.invoice)),
       totalsNode,
       h('div', { class: 'actions' }, actions)].flat().filter(Boolean))

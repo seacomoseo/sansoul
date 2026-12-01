@@ -129,6 +129,9 @@ function quoteReasons ({ policy, lines, cart, text, language }) {
     if (postal && Array.isArray(rule.excludedPostalPrefixes) && rule.excludedPostalPrefixes.some(prefix => postal.startsWith(prefix))) {
       reasons.push(text.postal(postal, cart.country))
     }
+    // A postal zone (14.35) has its own parcel limits.
+    const zone = postal && Array.isArray(rule.zones) ? rule.zones.find(candidate => candidate.postalPrefixes.some(prefix => postal.startsWith(prefix))) : null
+    if (zone) rule = zone
   } else if (codes.length) {
     reasons.push(text.destination)
     // A single-country shop still knows its parcel limits.

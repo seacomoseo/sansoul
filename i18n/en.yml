@@ -278,6 +278,7 @@ commerce_postal_code: Postal code
 commerce_calculate: Calculate
 commerce_quoting: Calculating the total…
 commerce_tax_included: VAT included
+commerce_tax_removed: VAT deducted
 commerce_quote_required: For this destination or order we prepare a quote. Contact us and we will send it.
 commerce_invalid_postal_code: Enter a valid postal code.
 commerce_quote_needed: Calculate shipping and the total before paying.

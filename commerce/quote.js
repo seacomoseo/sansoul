@@ -2,7 +2,7 @@ import { buildOrderSnapshot, MAX_ORDER_MINOR, normalizeCart } from './catalog.js
 import { CommerceError, errorResponse, isSameOrigin, jsonResponse, methodNotAllowed, readJsonBody, requireEnabledCatalog } from './http.js'
 import { verifiedProxy } from '../edge/proxy.js'
 import { requireCheckoutAuthorization } from './approval.js'
-import { assertTotalsPolicy, calculateOrderTotals, normalizeDestination, publicQuote } from './totals.js'
+import { applyChargedPrices, assertTotalsPolicy, calculateOrderTotals, normalizeDestination, publicQuote } from './totals.js'
 import { supportedLocale } from './messages.js'
 
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
@@ -63,7 +63,7 @@ export function quoteOrder (catalog, items, destination, orderId = QUOTE_ORDER_I
   const policy = requireTotalsPolicy(catalog)
   const snapshot = buildOrderSnapshot(catalog, items, orderId, locale, createdAt)
   const totals = calculateOrderTotals(snapshot, policy, destination)
-  return { snapshot, totals }
+  return { snapshot: applyChargedPrices(snapshot, totals), totals }
 }
 
 export function quoteMatches (totals, quote) {

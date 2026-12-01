@@ -1,0 +1,63 @@
+{{/*
+Partial: commerce/quote-settings
+Purpose: Effective settings of the cart quote request (14.35): `data/commerce_quote.yml`, editable in
+  the CMS («Ajustes → Presupuesto del carrito»), or the older `cart_quote: true` of data/commerce.yml.
+Context: none (reads hugo.Data.commerce and hugo.Data.commerce_quote).
+Returns: dict
+  - enabled (bool): the quote form exists in the cart drawer.
+  - when (dict): when the cart offers it besides a blocked checkout: always (bool), units_over (int,
+    0 = off), weight_over_kg (float, 0 = off), postal_prefixes (slice of strings).
+  - blocked (bool): a checkout the server sends to quote (excluded destination, parcel limits) opens
+    the form; otherwise it links to contact_url.
+  - fields (dict): phone, address, locality, comments → "required", "optional" or "hidden".
+  - contact_url (string): where «Request a quote» goes without the form (quote-only products, or a
+    blocked checkout when the form is off). Default: the home page contact section.
+  - intro (string): optional text above the form in the page language.
+Side effects: None.
+Example: {{ $quote := partial "commerce/quote-settings" . }}
+*/}}
+{{- $commerce := hugo.Data.commerce | default dict -}}
+{{- $source := hugo.Data.commerce_quote -}}
+{{- $legacy := eq $commerce.cart_quote true -}}
+{{- $phone := cond (eq $commerce.checkout_phone true) "required" "optional" -}}
+{{- $result := dict
+  "enabled" $legacy
+  "when" (dict "always" $legacy "units_over" 0 "weight_over_kg" 0 "postal_prefixes" slice)
+  "blocked" true
+  "fields" (dict "phone" $phone "address" "optional" "locality" "optional" "comments" "optional")
+  "contact_url" (print site.Home.RelPermalink "#contacto")
+  "intro" ""
+-}}
+{{- with $source -}}
+  {{- $when := .when | default dict -}}
+  {{- $fields := .fields | default dict -}}
+  {{- $prefixes := slice -}}
+  {{- range $when.postal_prefixes | default slice }}{{ with . }}{{ $prefixes = $prefixes | append (string .) }}{{ end }}{{ end -}}
+  {{- $choice := dict -}}
+  {{- range $key, $default := $result.fields -}}
+    {{- $value := index $fields $key | default $default -}}
+    {{- if not (in (slice "required" "optional" "hidden") $value) -}}
+      {{- errorf "data/commerce_quote.yml: fields.%s must be required, optional or hidden (got %v)" $key $value -}}
+    {{- end -}}
+    {{- $choice = merge $choice (dict $key $value) -}}
+  {{- end -}}
+  {{- /* checkout_phone keeps the phone required: the parcel company needs it. */ -}}
+  {{- if and (eq $commerce.checkout_phone true) (ne $choice.phone "required") -}}
+    {{- $choice = merge $choice (dict "phone" "required") -}}
+  {{- end -}}
+  {{- $intro := .intro -}}
+  {{- if reflect.IsMap $intro }}{{ $intro = index $intro site.Language.Lang | default (index $intro "es") }}{{ end -}}
+  {{- $result = dict
+    "enabled" (cond (ne nil .enabled) (eq .enabled true) $legacy)
+    "when" (dict
+      "always" (eq $when.always true)
+      "units_over" (int ($when.units_over | default 0))
+      "weight_over_kg" (float ($when.weight_over_kg | default 0))
+      "postal_prefixes" $prefixes)
+    "blocked" (ne .blocked false)
+    "fields" $choice
+    "contact_url" (.contact_url | default $result.contact_url)
+    "intro" (string ($intro | default ""))
+  -}}
+{{- end -}}
+{{- return $result -}}

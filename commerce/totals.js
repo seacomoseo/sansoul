@@ -6,6 +6,8 @@ const SKU = /^[A-Z0-9][A-Z0-9_-]{2,63}$/
 const PRODUCT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 const VERSION = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 const PREFIX = /^[0-9]{1,5}$/
+const ZONE_NAME = /^[a-z0-9][a-z0-9_-]{0,31}$/
+const MAX_ZONES = 50
 const SCALE = 10000n
 const LIMIT = BigInt(MAX_ORDER_MINOR)
 const MAX_WEIGHT_GRAMS = 1000000
@@ -48,11 +50,51 @@ function positiveInteger (value, max) {
   return Number.isSafeInteger(value) && value >= 1 && value <= max
 }
 
+// `removeIncludedBps` (14.35): catalog prices already include that tax rate and
+// this rule takes it out of the price before applying its own mode (e.g. a zone
+// outside the VAT territory sells 22,90 € at 21 % as 18,93 € exempt). Only with
+// `exempt` or `exclusive`.
 function validTax (value) {
-  return exactKeys(value, ['mode', 'rateBps']) &&
+  return exactKeys(value, ['mode', 'rateBps'], ['removeIncludedBps']) &&
     ['inclusive', 'exclusive', 'exempt'].includes(value.mode) &&
     Number.isSafeInteger(value.rateBps) && value.rateBps >= 0 && value.rateBps <= 10000 &&
-    (value.mode !== 'exempt' || value.rateBps === 0)
+    (value.mode !== 'exempt' || value.rateBps === 0) &&
+    (!Object.hasOwn(value, 'removeIncludedBps') || (value.mode !== 'inclusive' &&
+      Number.isSafeInteger(value.removeIncludedBps) && value.removeIncludedBps >= 1 && value.removeIncludedBps <= 10000))
+}
+
+function validPrefixes (value, min = 0) {
+  return Array.isArray(value) && value.length >= min && value.length <= 1000 &&
+    value.every(prefix => typeof prefix === 'string' && PREFIX.test(prefix)) &&
+    new Set(value).size === value.length
+}
+
+function validTaxBySku (value) {
+  if (!object(value)) return false
+  const overrides = Object.entries(value)
+  return overrides.length <= 10000 && overrides.every(([sku, tax]) => SKU.test(sku) && validTax(tax))
+}
+
+// Postal zones (14.35) inside one country, each with its own tax and shipping.
+// Prefixes never overlap between zones and never fall inside an excluded prefix,
+// so a postal code belongs to one zone at most.
+function validZones (zones, excluded) {
+  if (!Array.isArray(zones) || zones.length < 1 || zones.length > MAX_ZONES) return false
+  const names = new Set()
+  const seen = []
+  for (const zone of zones) {
+    if (!exactKeys(zone, ['name', 'postalPrefixes', 'tax', 'shipping'], ['taxBySku'])) return false
+    if (typeof zone.name !== 'string' || !ZONE_NAME.test(zone.name) || names.has(zone.name)) return false
+    names.add(zone.name)
+    if (!validPrefixes(zone.postalPrefixes, 1) || !validTax(zone.tax) || !validShipping(zone.shipping)) return false
+    if (Object.hasOwn(zone, 'taxBySku') && !validTaxBySku(zone.taxBySku)) return false
+    for (const prefix of zone.postalPrefixes) {
+      if (seen.some(other => prefix.startsWith(other) || other.startsWith(prefix))) return false
+      if (excluded.some(other => prefix.startsWith(other))) return false
+      seen.push(prefix)
+    }
+  }
+  return true
 }
 
 function validShipping (value) {
@@ -75,16 +117,11 @@ export function assertTotalsPolicy (policy) {
   if (destinations.length < 1 || destinations.length > 250) invalid()
   for (const [country, rule] of destinations) {
     if (!COUNTRY.test(country) || !Object.hasOwn(POSTAL_CODE_FORMATS, country)) invalid()
-    if (!exactKeys(rule, ['tax', 'shipping', 'excludedPostalPrefixes'], ['taxBySku'])) invalid()
+    if (!exactKeys(rule, ['tax', 'shipping', 'excludedPostalPrefixes'], ['taxBySku', 'zones'])) invalid()
     if (!validTax(rule.tax) || !validShipping(rule.shipping)) invalid()
-    if (!Array.isArray(rule.excludedPostalPrefixes) || rule.excludedPostalPrefixes.length > 1000 ||
-      !rule.excludedPostalPrefixes.every(prefix => typeof prefix === 'string' && PREFIX.test(prefix)) ||
-      new Set(rule.excludedPostalPrefixes).size !== rule.excludedPostalPrefixes.length) invalid()
-    if (Object.hasOwn(rule, 'taxBySku')) {
-      if (!object(rule.taxBySku)) invalid()
-      const overrides = Object.entries(rule.taxBySku)
-      if (overrides.length > 10000 || overrides.some(([sku, tax]) => !SKU.test(sku) || !validTax(tax))) invalid()
-    }
+    if (!validPrefixes(rule.excludedPostalPrefixes)) invalid()
+    if (Object.hasOwn(rule, 'taxBySku') && !validTaxBySku(rule.taxBySku)) invalid()
+    if (Object.hasOwn(rule, 'zones') && !validZones(rule.zones, rule.excludedPostalPrefixes)) invalid()
   }
   return policy
 }
@@ -97,13 +134,33 @@ export function normalizePostalCode (country, value) {
 }
 
 // Same rule for the quoted destination and for the address the payment provider
-// later collects. `destination` is { country, excludedPostalPrefixes } as stored in
-// the order snapshot. False for another country, malformed codes or excluded zones
-// (e.g. Canarias, Ceuta, Melilla when they go to quote).
+// later collects. `destination` is { country, excludedPostalPrefixes,
+// includedPostalPrefixes? } as stored in the order snapshot. False for another
+// country, malformed codes, excluded prefixes (e.g. Canarias, Ceuta, Melilla when
+// they go to quote) or, in a postal zone, a code outside the zone.
 export function isEligibleDestination (destination, country, postalCode) {
   if (!object(destination) || destination.country !== country || !Array.isArray(destination.excludedPostalPrefixes)) return false
+  if (Object.hasOwn(destination, 'includedPostalPrefixes') && !Array.isArray(destination.includedPostalPrefixes)) return false
   const normalized = normalizePostalCode(country, postalCode)
-  return normalized !== null && !destination.excludedPostalPrefixes.some(prefix => normalized.startsWith(prefix))
+  if (normalized === null || destination.excludedPostalPrefixes.some(prefix => normalized.startsWith(prefix))) return false
+  return !destination.includedPostalPrefixes || destination.includedPostalPrefixes.some(prefix => normalized.startsWith(prefix))
+}
+
+// The rule for a normalized postal code: its zone or the country rule. Outside every
+// zone the stored destination excludes all zone prefixes; inside a zone it includes
+// only that zone's prefixes. The address the provider collects must therefore fall
+// where the quote was priced, or the webhook holds the order for review.
+export function resolveDestinationRule (rule, country, postalCode) {
+  const zones = Array.isArray(rule.zones) ? rule.zones : []
+  const zone = zones.find(candidate => candidate.postalPrefixes.some(prefix => postalCode.startsWith(prefix)))
+  if (zone) {
+    return {
+      rule: zone,
+      destination: { country, zone: zone.name, excludedPostalPrefixes: [...rule.excludedPostalPrefixes], includedPostalPrefixes: [...zone.postalPrefixes] }
+    }
+  }
+  const excludedPostalPrefixes = [...rule.excludedPostalPrefixes, ...zones.flatMap(candidate => candidate.postalPrefixes)]
+  return { rule, destination: { country, excludedPostalPrefixes } }
 }
 
 export function normalizeDestination (value) {
@@ -141,6 +198,15 @@ function validateSnapshot (snapshot) {
 
 function roundHalfUp (numerator, denominator) {
   return (numerator + denominator / 2n) / denominator
+}
+
+// Price without the tax it already includes, rounded per unit so the provider
+// still charges unit price × quantity exactly.
+function withoutIncludedTax (value, tax) {
+  if (!Object.hasOwn(tax, 'removeIncludedBps')) return value
+  const base = BigInt(value)
+  const rate = BigInt(tax.removeIncludedBps)
+  return Number(base - roundHalfUp(base * rate, SCALE + rate))
 }
 
 function splitAmount (value, tax) {
@@ -185,16 +251,21 @@ export function calculateOrderTotals (snapshot, policy, destination) {
   if (snapshot.currency !== policy.currency || snapshot.minorUnit !== policy.minorUnit) throw new CommerceError('totals_currency_mismatch', 503)
   const { country, postalCode } = normalizeDestination(destination)
   if (!Object.hasOwn(policy.destinations, country)) throw new CommerceError('destination_not_supported')
-  const rule = policy.destinations[country]
-  const zone = { country, excludedPostalPrefixes: [...rule.excludedPostalPrefixes] }
+  const { rule, destination: zone } = resolveDestinationRule(policy.destinations[country], country, postalCode)
   if (!isEligibleDestination(zone, country, postalCode)) throw new CommerceError('destination_quote_required', 409)
   requireFlatShippingEligible(snapshot, rule.shipping)
   let merchandiseNet = 0n
   let merchandiseTax = 0n
   let addedTax = 0n
+  let charged = 0n
+  const prices = []
   const lines = snapshot.items.map(item => {
     const tax = rule.taxBySku && Object.hasOwn(rule.taxBySku, item.sku) ? rule.taxBySku[item.sku] : rule.tax
-    const split = splitAmount(item.lineTotalMinor, tax)
+    const unitAmountMinor = withoutIncludedTax(item.unitAmountMinor, tax)
+    const lineTotalMinor = unitAmountMinor * item.quantity
+    prices.push({ unitAmountMinor, lineTotalMinor })
+    charged += BigInt(lineTotalMinor)
+    const split = splitAmount(lineTotalMinor, tax)
     merchandiseNet += split.net
     merchandiseTax += split.tax
     addedTax += split.added
@@ -210,22 +281,28 @@ export function calculateOrderTotals (snapshot, policy, destination) {
       totalMinor: Number(split.total)
     }
   })
-  const shipping = splitAmount(rule.shipping.amountMinor, rule.shipping.tax)
+  const shippingBase = withoutIncludedTax(rule.shipping.amountMinor, rule.shipping.tax)
+  const shipping = splitAmount(shippingBase, rule.shipping.tax)
   addedTax += shipping.added
   const total = merchandiseNet + merchandiseTax + shipping.total
   if (total > LIMIT) throw new CommerceError('order_total_too_large')
-  if (BigInt(snapshot.subtotalMinor) + BigInt(rule.shipping.amountMinor) + addedTax !== total) throw new CommerceError('invalid_totals_snapshot', 503)
+  if (charged + BigInt(shippingBase) + addedTax !== total) throw new CommerceError('invalid_totals_snapshot', 503)
+  const removed = BigInt(snapshot.subtotalMinor) - charged + BigInt(rule.shipping.amountMinor - shippingBase)
   return {
     schemaVersion: 2,
     policyVersion: policy.version,
     destination: zone,
     currency: snapshot.currency,
     minorUnit: snapshot.minorUnit,
-    subtotalMinor: snapshot.subtotalMinor,
+    subtotalMinor: Number(charged),
+    // Included tax taken out of catalog prices (applyChargedPrices rewrites the items).
+    ...(removed > 0n
+      ? { catalogSubtotalMinor: snapshot.subtotalMinor, catalogShippingMinor: rule.shipping.amountMinor, removedTaxMinor: Number(removed) }
+      : {}),
     merchandiseNetMinor: Number(merchandiseNet),
     merchandiseTaxMinor: Number(merchandiseTax),
     merchandiseTotalMinor: Number(merchandiseNet + merchandiseTax),
-    shippingBaseMinor: rule.shipping.amountMinor,
+    shippingBaseMinor: shippingBase,
     shippingNetMinor: Number(shipping.net),
     shippingTaxMinor: Number(shipping.tax),
     shippingTax: { mode: rule.shipping.tax.mode, rateBps: rule.shipping.tax.rateBps },
@@ -234,8 +311,21 @@ export function calculateOrderTotals (snapshot, policy, destination) {
     addedTaxMinor: Number(addedTax),
     netMinor: Number(merchandiseNet + shipping.net),
     totalMinor: Number(total),
-    lines
+    lines: removed > 0n ? lines.map((line, index) => ({ ...line, ...prices[index] })) : lines
   }
+}
+
+// The order charges what the totals priced: when a rule took the included tax out,
+// items carry the charged unit price (provider lines, invoice and notices read it)
+// and keep the catalog one in `catalogUnitAmountMinor`. Other orders are unchanged.
+export function applyChargedPrices (snapshot, totals) {
+  if (totals.removedTaxMinor === undefined) return snapshot
+  const items = snapshot.items.map((item, index) => {
+    const line = totals.lines[index]
+    if (!line || line.productId !== item.productId || !Number.isSafeInteger(line.unitAmountMinor)) throw new CommerceError('invalid_totals_snapshot', 503)
+    return { ...item, catalogUnitAmountMinor: item.unitAmountMinor, unitAmountMinor: line.unitAmountMinor, lineTotalMinor: line.lineTotalMinor }
+  })
+  return { ...snapshot, items, subtotalMinor: totals.subtotalMinor, totalMinor: totals.subtotalMinor }
 }
 
 // Public, PII-free view for the browser: the destination postal code is not echoed.
@@ -244,10 +334,14 @@ export function publicQuote (totals) {
     policy_version: totals.policyVersion,
     country: totals.destination.country,
     currency: totals.currency,
-    subtotal_minor: totals.subtotalMinor,
-    shipping_minor: totals.shippingTotalMinor,
+    // The cart lists catalog prices, so with included tax taken out it shows the
+    // catalog subtotal and shipping and the deduction apart:
+    // subtotal − removed + shipping + added tax = total.
+    subtotal_minor: totals.removedTaxMinor === undefined ? totals.subtotalMinor : totals.catalogSubtotalMinor,
+    shipping_minor: totals.removedTaxMinor === undefined ? totals.shippingTotalMinor : totals.shippingTotalMinor + totals.catalogShippingMinor - totals.shippingBaseMinor,
     tax_minor: totals.taxMinor,
     added_tax_minor: totals.addedTaxMinor,
+    ...(totals.removedTaxMinor === undefined ? {} : { removed_tax_minor: totals.removedTaxMinor }),
     total_minor: totals.totalMinor
   }
 }

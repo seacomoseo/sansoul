@@ -1,9 +1,10 @@
 {{- $product := . -}}
+{{- $quote := partial "commerce/quote-settings" . -}}
 {{- with hugo.Data.commerce -}}
   {{- if and (eq .enabled true) (eq $product.Params.commerce_active true) $product.Params.commerce_id -}}
     {{- if eq $product.Params.commerce_quote true -}}
       <p class="commerce__product-actions commerce__quote box__own-hover">
-        <a class="btn" href="{{ site.Home.RelPermalink }}#contacto" title="{{ i18n "commerce_request_quote" }}">{{ partial "icon" (dict "icon" "request_quote") }}<span>{{ i18n "commerce_request_quote" }}</span></a>
+        <a class="btn" href="{{ $quote.contact_url }}" title="{{ i18n "commerce_request_quote" }}">{{ partial "icon" (dict "icon" "request_quote") }}<span>{{ i18n "commerce_request_quote" }}</span></a>
       </p>
     {{- else -}}
       <div class="commerce__product-actions box__own-hover" data-commerce-product-actions data-product-id="{{ $product.Params.commerce_id }}" hidden>

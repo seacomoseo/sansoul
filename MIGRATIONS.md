@@ -42,6 +42,25 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.35.0 — 2026-12-01 — Zonas por código postal y presupuesto del carrito en el CMS
+
+**Impacto:** dos opciones nuevas del comercio, ambas opcionales; sin ellas nada cambia. (1) `zones` dentro de un destino
+de `totals_policy`: prefijos postales de un país con su propio IVA y envío (p. ej. Canarias, Ceuta y Melilla), y
+`remove_included_percent` en un `tax` para cobrar sin IVA unos precios que lo incluyen (22,90 € con el 21 % → 18,93 €
+exento). La cotización, el pedido, Stripe, la factura y la comprobación del webhook usan la zona; una dirección de Stripe
+fuera de la zona cotizada queda en revisión como hasta ahora. (2) `data/commerce_quote.yml`, editable en el CMS
+(«Ajustes → Presupuesto del carrito»): si se ofrece el formulario de presupuesto del carrito, cuándo aparece el botón
+(siempre, más de N unidades, más de X kg, prefijos postales) y qué campos pide. Si el archivo dice `enabled`, manda
+sobre `cart_quote`; `cart_quote: true` sin archivo funciona igual que antes. Además: el editor de proformas, con
+«Exento de IVA» y una tienda con IVA incluido, pone a los productos del catálogo su precio sin IVA; y `sh do update`
+ya no quita el `schedule` del espejo de Netlify del workflow cuando aún no hay dependencias instaladas.
+
+**Acciones obligatorias:** ninguna. Opcional: pasar destinos de `excluded_postal_prefixes` a una zona y mover
+`cart_quote` a `data/commerce_quote.yml`.
+
+**Validación:** con una zona sin IVA, la cotización de un código postal de la zona da el total sin IVA y el carrito muestra
+«IVA descontado»; el pedido de prueba cobra ese total y su factura sale exenta con `invoice.exempt_note`. Con
+`enabled: false` en `data/commerce_quote.yml`, el carrito no muestra «Solicitar presupuesto».
 ## 14.34.0 — 2026-12-01 — Pedidos: detalle a un lado y cargas visibles
 
 **Impacto:** solo el panel «Pedidos» del CMS (`/admin/orders/`), sin cambios de datos ni de configuración. La lista

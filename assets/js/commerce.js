@@ -154,6 +154,14 @@ export function initCommerce () {
   const quoteView = root.querySelector('[data-commerce-quote-view]')
   const quoteForm = quoteView?.querySelector('form')
   const quoteCountries = (quoteView?.dataset.countries || '').split(',').filter(Boolean)
+  const quoteWhen = (() => {
+    try {
+      const value = JSON.parse(root.dataset.commerceQuoteWhen || '{}')
+      return value && typeof value === 'object' && !Array.isArray(value) ? value : {}
+    } catch {
+      return {}
+    }
+  })()
   let quoteOpen = false
   let persistent = true
   let statusMessage = ''
@@ -249,9 +257,11 @@ export function initCommerce () {
       node.textContent = quote ? (quote.shipping_minor ? money(quote.shipping_minor, currency) : message('commerce_free')) : message('commerce_calculated_later')
       node.toggleAttribute('data-pending', !quote)
     })
-    commerceNodes('[data-commerce-tax-label]').forEach(node => { node.textContent = message(quote && quote.added_tax_minor === 0 ? 'commerce_tax_included' : 'commerce_tax') })
+    // A postal zone without VAT (14.35) shows the deduction instead of the tax.
+    const removed = quote && Number.isSafeInteger(quote.removed_tax_minor) && quote.removed_tax_minor > 0 ? quote.removed_tax_minor : 0
+    commerceNodes('[data-commerce-tax-label]').forEach(node => { node.textContent = message(removed ? 'commerce_tax_removed' : quote && quote.added_tax_minor === 0 ? 'commerce_tax_included' : 'commerce_tax') })
     commerceNodes('[data-commerce-tax]').forEach(node => {
-      node.textContent = quote ? money(quote.tax_minor, currency) : message('commerce_calculated_later')
+      node.textContent = removed ? money(-removed, currency) : quote ? money(quote.tax_minor, currency) : message('commerce_calculated_later')
       node.toggleAttribute('data-pending', !quote)
     })
     commerceNodes('[data-commerce-quote-hint]').forEach(node => { node.hidden = Boolean(quote) || quoteRequired || !complete })
@@ -264,6 +274,10 @@ export function initCommerce () {
       button.toggleAttribute('aria-busy', quoteBusy)
     })
     commerceNodes('[data-commerce-quote-request]').forEach(node => { node.hidden = !(quoteRequired && items.length > 0) })
+    // The notice button follows the shop's conditions (data/commerce_quote.yml `when`); a blocked
+    // checkout already shows its own button.
+    const offer = items.length > 0 && !quoteRequired && quoteOffered()
+    commerceNodes('[data-commerce-quote-offer]').forEach(node => { node.hidden = !offer })
     commerceNodes('[data-commerce-checkout]').forEach(button => {
       button.disabled = !quote || root.dataset.commerceCheckoutApproved !== 'true' || checkoutBusy || quoteBusy || !termsAccepted()
       button.toggleAttribute('aria-busy', checkoutBusy)
@@ -284,6 +298,22 @@ export function initCommerce () {
     document.querySelectorAll('[data-commerce-product-actions]').forEach(node => {
       node.hidden = !products.has(node.dataset.productId)
     })
+  }
+
+  function quoteOffered () {
+    if (quoteWhen.always === true) return true
+    const units = items.reduce((total, item) => total + item.quantity, 0)
+    if (Number.isSafeInteger(quoteWhen.units_over) && quoteWhen.units_over > 0 && units > quoteWhen.units_over) return true
+    if (typeof quoteWhen.weight_over_kg === 'number' && quoteWhen.weight_over_kg > 0) {
+      // Products without a weight never count as light: the merchant prices them by hand.
+      const kilos = items.reduce((total, item) => {
+        const weight = Number(products.get(item.id)?.weight)
+        return total + (Number.isFinite(weight) && weight > 0 ? weight * item.quantity : Infinity)
+      }, 0)
+      if (kilos > quoteWhen.weight_over_kg) return true
+    }
+    const postal = (destination?.postalCode || commerceNodes('[data-commerce-postal]').map(input => input.value.trim()).find(Boolean) || '').replace(/[\s-]/g, '')
+    return Boolean(postal) && Array.isArray(quoteWhen.postal_prefixes) && quoteWhen.postal_prefixes.some(prefix => typeof prefix === 'string' && prefix && postal.startsWith(prefix))
   }
 
   function updateItems (next) {

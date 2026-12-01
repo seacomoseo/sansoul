@@ -1,0 +1,49 @@
+{{/*
+Partial: cms/config/collections/files/commerce-quote
+Purpose: «Presupuesto del carrito» settings file (data/commerce_quote.yml, 14.35), read by
+  commerce/quote-settings. Only listed when the shop has commerce enabled.
+Context: CMS labels (data/cms/<lang>.yml).
+Returns: dict with the `&commerce_quote` field anchor.
+Side effects: None.
+*/}}
+{{ $modes := slice
+  (dict "value" "required" "label" .commerce_quote_mode_required)
+  (dict "value" "optional" "label" .commerce_quote_mode_optional)
+  (dict "value" "hidden"   "label" .commerce_quote_mode_hidden)
+}}
+{{ $mode := dict "widget" `select` "opts" $modes "default" `optional` }}
+
+{{ return dict
+  "&commerce_quote" (slice
+    (partial "cms/field" (dict "alt" `commerce_quote_enabled` "name" `enabled` "widget" `bool` "default" false "i18n" false))
+    (partial "cms/field" (dict
+      "alt"    `commerce_quote_when`
+      "name"   `when`
+      "widget" `dict`
+      "collapsed" false
+      "i18n"   false
+      "fields" (slice
+        (partial "cms/field" (dict "alt" `commerce_quote_always`          "name" `always`          "widget" `bool`  "default" false               "i18n" false))
+        (partial "cms/field" (dict "alt" `commerce_quote_units_over`      "name" `units_over`      "widget" `int`   "min" 0                       "i18n" false))
+        (partial "cms/field" (dict "alt" `commerce_quote_weight_over_kg`  "name" `weight_over_kg`  "widget" `float` "min" 0 "step" 0.1          "i18n" false))
+        (partial "cms/field" (dict "alt" `commerce_quote_postal_prefixes` "name" `postal_prefixes` "widget" `list`                                "i18n" false))
+      )
+    ))
+    (partial "cms/field" (dict "alt" `commerce_quote_blocked` "name" `blocked` "widget" `bool` "default" true "i18n" false))
+    (partial "cms/field" (dict
+      "alt"    `commerce_quote_fields`
+      "name"   `fields`
+      "widget" `dict`
+      "collapsed" false
+      "i18n"   false
+      "fields" (slice
+        (partial "cms/field" (merge $mode (dict "alt" `commerce_quote_phone`    "name" `phone`    "i18n" false)))
+        (partial "cms/field" (merge $mode (dict "alt" `commerce_quote_address`  "name" `address`  "i18n" false)))
+        (partial "cms/field" (merge $mode (dict "alt" `commerce_quote_locality` "name" `locality` "i18n" false)))
+        (partial "cms/field" (merge $mode (dict "alt" `commerce_quote_comments` "name" `comments` "i18n" false)))
+      )
+    ))
+    (partial "cms/field" (dict "alt" `commerce_quote_intro`       "name" `intro`       "widget" `txt` "i18n" false))
+    (partial "cms/field" (dict "alt" `commerce_quote_contact_url` "name" `contact_url`                "i18n" false))
+  )
+}}

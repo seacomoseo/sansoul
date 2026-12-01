@@ -92,6 +92,7 @@ collections:
     redirects: alt_route # turn-down-right
     robots: smart_toy # robot
     llms: network_intel_node # brain-circuit
+    commerce_quote: request_quote # file-invoice
     css: css # css
     js: javascript # js
     global: dictionary # block-brick
@@ -126,6 +127,7 @@ collections:
     redirects: ↪️
     robots: 🤖
     llms: 🧠
+    commerce_quote: 🧾
     global: 🧱
     related: 🔄
     all: 📚

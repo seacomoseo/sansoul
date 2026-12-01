@@ -87,7 +87,10 @@ async function hasNetlifyMirror () {
     const { readProject } = await import('./project.js')
     return Boolean(readProject(projectDir).netlify)
   } catch {
-    return false
+    // sh do update runs this before installing dependencies (project.js needs yaml):
+    // keep whatever the current workflow has instead of dropping the mirror schedule.
+    const workflow = path.join(projectDir, '.github/workflows/sansoul.yml')
+    return fs.existsSync(workflow) && /^\s*schedule:/m.test(fs.readFileSync(workflow, 'utf8'))
   }
 }
 
