@@ -204,7 +204,7 @@ export function buildInvoiceData ({ order, details, config, issuedAt }) {
     const tax = quote ? totals.lines[index] : byProduct.get(item.productId)
     if (!tax) throw new InvoiceError('invoice_totals_missing')
     return {
-      description: quote && !item.productId ? item.name : config.itemLabel.replaceAll('{name}', item.name || item.sku).replaceAll('{sku}', item.sku || ''),
+      description: quote && !item.productId ? item.name : config.itemLabel.replaceAll('{name}', item.name || item.sku).replaceAll('{sku}', item.sku || '').replaceAll('{code}', item.code || item.sku || ''),
       quantity: item.quantity,
       unitMinor: item.unitAmountMinor,
       totalMinor: item.lineTotalMinor,

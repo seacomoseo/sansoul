@@ -231,6 +231,11 @@ test('invoice data: inclusive VAT breakdown, shipping line and number format', (
       assert.equal(data.pricesIncludeTax, true)
       assert.equal(data.lines[0].description, 'Venta material 3D (Cuaderno ADN)')
       assert.equal(data.shipping.description, 'Envío')
+      const coded = { ...INVOICE, itemLabel: 'Venta material 3D ({code}) {name}' }
+      assert.equal(buildInvoiceData({ order: row, details: row, config: coded, issuedAt: PAID_AT }).lines[0].description, 'Venta material 3D (TEST-001) Cuaderno ADN')
+      const snapshot = JSON.parse(row.snapshot_json)
+      snapshot.items[0].code = 'CuADN'
+      assert.equal(buildInvoiceData({ order: { ...row, snapshot_json: JSON.stringify(snapshot) }, details: row, config: coded, issuedAt: PAID_AT }).lines[0].description, 'Venta material 3D (CuADN) Cuaderno ADN')
       assert.deepEqual(data.taxes, [{ mode: 'inclusive', rateBps: 2100, baseMinor: 1736, taxMinor: 364 }])
       assert.equal(data.taxes[0].baseMinor + data.taxes[0].taxMinor, data.totalMinor)
       assert.deepEqual(data.customer.address, ['Calle Falsa 1', '2.º B', '28001 Ciudad', 'Provincia', 'España'])

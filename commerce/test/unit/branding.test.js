@@ -108,6 +108,21 @@ test('branding: catalog compiles logo and QR, PDFs draw them, absent by default'
     assert.deepEqual(buildCatalog(root).products[0].dimensionsCm, [31, 22, 15.5])
     writeFileSync(join(root, 'content/product/kit.es.md'), product('31 x 22'))
     assert.throws(() => buildCatalog(root), /invalid_commerce_dimensions_cm/)
+    // Owner's product code (14.33).
+    const coded = code => `---\ntitle: Kit\nprice: 10\ncommerce_id: 11111111-1111-4111-8111-111111111111\nsku: SHOP-0001\ncommerce_active: true\ncommerce_code: ${code}\n---\n`
+    writeFileSync(join(root, 'content/product/kit.es.md'), coded('"BNa/K"'))
+    const codedCatalog = buildCatalog(root)
+    assert.equal(codedCatalog.products[0].code, 'BNa/K')
+    writeFileSync(join(root, 'content/product/kit.es.md'), coded('"<b>"'))
+    assert.throws(() => buildCatalog(root), /invalid_commerce_code/)
+    writeFileSync(join(root, 'content/product/kit.es.md'), product('"31 x 22 x 15"'))
+    assert.equal(buildCatalog(root).products[0].code, undefined)
+    writeFileSync(join(root, 'data/commerce.yml'), `checkout_phone: true\n${base}`)
+    assert.equal(buildCatalog(root).phoneRequired, true)
+    writeFileSync(join(root, 'data/commerce.yml'), `checkout_phone: yes please\n${base}`)
+    assert.throws(() => buildCatalog(root), /checkout_phone_must_be_boolean/)
+    writeFileSync(join(root, 'data/commerce.yml'), base)
+    assert.equal(buildCatalog(root).phoneRequired, undefined)
     rmSync(join(root, 'content/product/kit.es.md'))
 
     const data = {

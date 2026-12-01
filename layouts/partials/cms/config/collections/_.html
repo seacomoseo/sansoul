@@ -192,6 +192,7 @@
     {{ if eq hugo.Data.commerce.enabled true }}
       {{ $fields = $fields | append
         `~page_commerce_id`
+        `~page_commerce_code`
         `~page_commerce_active`
         `~page_commerce_quote`
         `~page_commerce_weight_kg`

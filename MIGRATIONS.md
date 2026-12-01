@@ -42,6 +42,22 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.33.0 — 2026-12-01 — Código del producto, teléfono obligatorio y enlace a Pedidos
+
+**Impacto:** tres opciones nuevas del comercio, todas opcionales. (1) Campo `commerce_code` en cada producto (CMS:
+«Código del producto»): el código interno del titular. El concepto de la factura acepta `{code}` en `invoice.item_label`;
+si el producto no tiene código, `{code}` usa el SKU. El código queda guardado en cada pedido nuevo y en las líneas de
+catálogo de las proformas; las facturas ya emitidas no cambian. (2) `checkout_phone: true` en `data/commerce.yml`: Stripe
+Checkout exige el teléfono del comprador y explica junto a la dirección que es para la empresa de reparto; el formulario
+de presupuesto del carrito también lo exige. (3) Con `admin_panel: true`, el aviso de pedido al vendedor termina con el
+enlace «Abrir Pedidos» (`https://<sitio>/admin/orders/`).
+
+**Acciones obligatorias:** ninguna. Opcional: rellenar `commerce_code`, cambiar `item_label` a algo como
+`"Venta material 3D ({code}) {name}"` y añadir `checkout_phone: true`.
+
+**Validación:** un pedido nuevo de un producto con código muestra ese código en la factura; la página de pago de Stripe
+pide el teléfono con el aviso; el aviso de pedido trae el enlace a Pedidos.
+
 ## 14.32.1 — 2026-11-30 — Remitente `forms@`
 
 **Impacto:** el remitente por defecto del correo del sitio pasa de `formularios@` a `forms@`. Afecta a la cuenta

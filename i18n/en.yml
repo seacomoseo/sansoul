@@ -288,6 +288,7 @@ commerce_quote_back: Back to cart
 commerce_quote_name: Name
 commerce_quote_email: Email
 commerce_quote_phone: Phone
+commerce_quote_phone_label: Phone (for the courier)
 commerce_quote_country: Country
 commerce_quote_postal: Postal code
 commerce_quote_address: Address

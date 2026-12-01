@@ -29,7 +29,9 @@ Side effects: Publishes one form policy per language, keyed to the cart page (or
     {{- $inputs := slice
       (dict "type" "text"  "name" $names.name     "req" true "autocomplete" "name"         "fit" 2 "fit_vs" 2)
       (dict "type" "email" "name" $names.email    "req" true "autocomplete" "email"        "fit" 2 "fit_vs" 2)
-      (dict "type" "tel"   "name" $names.phone    "autocomplete" "tel-national"            "fit" 2 "fit_vs" 2)
+      (cond (eq .checkout_phone true)
+        (dict "type" "tel" "name" $names.phone "req" true "label" (i18n "commerce_quote_phone_label") "autocomplete" "tel-national" "fit" 2 "fit_vs" 2)
+        (dict "type" "tel" "name" $names.phone "autocomplete" "tel-national" "fit" 2 "fit_vs" 2))
       (dict "type" "text"  "name" $names.country  "req" true "autocomplete" "country-name" "fit" 1 "fit_vs" 1)
       (dict "type" "text"  "name" $names.postal   "req" true "autocomplete" "postal-code"  "fit" 1 "fit_vs" 1)
       (dict "type" "text"  "name" $names.address  "label" (i18n "commerce_quote_address_label") "autocomplete" "street-address" "fit" 2 "fit_vs" 2)

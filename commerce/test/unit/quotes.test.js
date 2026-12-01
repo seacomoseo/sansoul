@@ -280,6 +280,11 @@ test('proforma: save, preview, send, pay by card and invoice with discount', asy
     assert.match(notice.text, new RegExp(`Presupuesto: ${quote.reference}`))
     assert.match(notice.text, /Descuento: -28,50/)
     assert.match(notice.text, /1 × Embalaje especial —/)
+    // Orders panel link (14.33) only when the project has the panel.
+    assert.equal(Boolean(catalog.adminRepo), notice.text.includes("/admin/orders/"))
+    const withPanel = renderOrderNotice({ item: { order_id: order.id, event_type: "payment.paid" }, order: { ...paid, ...details }, site: "shop.example.invalid", merchantDetails: true, catalog: { ...catalog, adminRepo: "owner/repo" } })
+    assert.match(withPanel.text, /Abrir Pedidos: https:\/\/shop\.example\.invalid\/admin\/orders\//)
+    assert.match(withPanel.html, /<a href="https:\/\/shop\.example\.invalid\/admin\/orders\/"/)
 
     // The link of a paid proforma says so.
     assert.match(await (await worker.fetch(new Request(link[0]), env)).text(), /ya está pagado/)

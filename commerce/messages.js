@@ -191,12 +191,12 @@ export function buyerText (language) {
 
 // Labels the engine sends to Stripe Checkout (tax line, shipping rate, custom fields).
 const PAYMENT_PAGE = Object.freeze({
-  es: { tax: 'IVA', shipping: 'Envío', quote: 'Presupuesto', recipientPhone: 'Teléfono de quien recibe (si no eres tú)', deliveryNotes: 'Indicaciones para el repartidor' },
-  en: { tax: 'VAT', shipping: 'Shipping', quote: 'Quote', recipientPhone: 'Recipient phone (if not you)', deliveryNotes: 'Notes for the courier' },
-  de: { tax: 'MwSt.', shipping: 'Versand', quote: 'Angebot', recipientPhone: 'Telefon des Empfängers (falls nicht du)', deliveryNotes: 'Hinweise für den Zusteller' },
-  fr: { tax: 'TVA', shipping: 'Livraison', quote: 'Devis', recipientPhone: 'Téléphone du destinataire (si ce n’est pas vous)', deliveryNotes: 'Instructions pour le livreur' },
-  it: { tax: 'IVA', shipping: 'Spedizione', quote: 'Preventivo', recipientPhone: 'Telefono di chi riceve (se non sei tu)', deliveryNotes: 'Indicazioni per il corriere' },
-  pt: { tax: 'IVA', shipping: 'Envio', quote: 'Orçamento', recipientPhone: 'Telefone de quem recebe (se não fores tu)', deliveryNotes: 'Indicações para o estafeta' }
+  es: { tax: 'IVA', shipping: 'Envío', quote: 'Presupuesto', recipientPhone: 'Teléfono de quien recibe (si no eres tú)', deliveryNotes: 'Indicaciones para el repartidor', phoneNote: 'Te pedimos el teléfono para que la empresa de reparto pueda contactarte si lo necesita para la entrega.' },
+  en: { tax: 'VAT', shipping: 'Shipping', quote: 'Quote', recipientPhone: 'Recipient phone (if not you)', deliveryNotes: 'Notes for the courier', phoneNote: 'We ask for your phone number so the courier can contact you if needed for delivery.' },
+  de: { tax: 'MwSt.', shipping: 'Versand', quote: 'Angebot', recipientPhone: 'Telefon des Empfängers (falls nicht du)', deliveryNotes: 'Hinweise für den Zusteller', phoneNote: 'Wir fragen nach deiner Telefonnummer, damit der Zusteller dich bei Bedarf für die Lieferung kontaktieren kann.' },
+  fr: { tax: 'TVA', shipping: 'Livraison', quote: 'Devis', recipientPhone: 'Téléphone du destinataire (si ce n’est pas vous)', deliveryNotes: 'Instructions pour le livreur', phoneNote: 'Nous demandons votre téléphone pour que le transporteur puisse vous contacter si nécessaire pour la livraison.' },
+  it: { tax: 'IVA', shipping: 'Spedizione', quote: 'Preventivo', recipientPhone: 'Telefono di chi riceve (se non sei tu)', deliveryNotes: 'Indicazioni per il corriere', phoneNote: 'Ti chiediamo il telefono perché il corriere possa contattarti, se serve, per la consegna.' },
+  pt: { tax: 'IVA', shipping: 'Envio', quote: 'Orçamento', recipientPhone: 'Telefone de quem recebe (se não fores tu)', deliveryNotes: 'Indicações para o estafeta', phoneNote: 'Pedimos o teu telefone para que a transportadora te possa contactar, se for preciso, para a entrega.' }
 })
 
 export function paymentPageText (language) {

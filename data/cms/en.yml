@@ -1658,6 +1658,8 @@ page_commerce_id_hint: Stable UUID assigned by the project product tool; do not 
 page_commerce_active: Available in cart
 page_commerce_active_hint: Enables cart controls but does not authorize payments.
 page_commerce_quote: Quote only
+page_commerce_code: Product code
+page_commerce_code_hint: Your internal product code, for example 60F50P. It appears in the invoice concept if the format includes it. Do not change it once used.
 page_commerce_weight_kg: Packed weight (kg)
 page_commerce_weight_kg_hint: Weight of the product packed to ship on its own. If missing, orders go to quote when shipping has a weight limit.
 page_commerce_dimensions_cm: Box size (cm)

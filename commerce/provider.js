@@ -73,6 +73,11 @@ export function createPaymentProvider (env) {
       // created); delivery extras are optional custom fields labelled in the
       // purchase language. Keys must match webhook.js.
       if (catalog.taxIdCollection) form.set('tax_id_collection[enabled]', 'true')
+      // Stripe makes the phone mandatory when collection is on; the message explains why.
+      if (catalog.phoneRequired) {
+        form.set('phone_number_collection[enabled]', 'true')
+        if (form.has('shipping_address_collection[allowed_countries][0]')) form.set('custom_text[shipping_address][message]', labels.phoneNote)
+      }
       ;(catalog.checkoutFields || []).forEach((field, index) => {
         const prefix = `custom_fields[${index}]`
         const recipientPhone = field === 'recipient_phone'

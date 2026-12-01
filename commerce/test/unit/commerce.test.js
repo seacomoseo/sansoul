@@ -484,10 +484,23 @@ test('Stripe Checkout collects delivery only for the quoted country and itemizes
     assert.equal(body.get('custom_fields[1][optional]'), 'true')
     assert.equal(body.get('custom_fields[1][text][maximum_length]'), '255')
     assert.equal(body.get('custom_fields[1][label][custom]'), 'Instructions pour le livreur')
+    assert.equal(body.has('phone_number_collection[enabled]'), false)
+    assert.equal(body.has('custom_text[shipping_address][message]'), false)
+  })
+  // checkout_phone (14.33): Stripe requires the phone and says why, in the purchase language.
+  await withStripeResponse(payload, () => createPaymentProvider(stripeEnv).createCheckoutSession({
+    snapshot: { ...itemized, locale: 'es' },
+    providerIdempotencyKey: stripeOrderId,
+    catalog: { origin: 'https://shop.example', phoneRequired: true }
+  }), options => {
+    const body = new URLSearchParams(options.body)
+    assert.equal(body.get('phone_number_collection[enabled]'), 'true')
+    assert.match(body.get('custom_text[shipping_address][message]'), /empresa de reparto/)
   })
   for (const language of ['es', 'en', 'de', 'fr', 'it', 'pt']) {
     const labels = paymentPageText(language)
     assert.ok(labels.recipientPhone.length <= 50 && labels.deliveryNotes.length <= 50, language)
+    assert.ok(labels.phoneNote.length > 0 && labels.phoneNote.length <= 1200, language)
   }
 
   for (const broken of [{ ...checkoutSnapshot(), totals: undefined }, checkoutSnapshot({ totalMinor: 999 }), checkoutSnapshot({ destination: { country: 'es' } })]) {

@@ -229,6 +229,7 @@ export function normalizeQuoteInput (value, catalog) {
     return {
       productId: product ? product.id : null,
       sku: product ? product.sku : null,
+      ...(product?.code ? { code: product.code } : {}),
       description: cleanText(line.description, 200, { required: true }),
       quantity: line.quantity,
       unitMinor: amount(line.unit_minor)
@@ -391,6 +392,7 @@ export function quoteOrderSnapshot ({ row, data, catalog, orderId, key, now, met
     items: data.lines.map(line => ({
       productId: line.productId,
       sku: line.sku,
+      ...(line.code ? { code: line.code } : {}),
       name: line.description,
       quantity: line.quantity,
       unitAmountMinor: line.unitMinor,

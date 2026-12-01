@@ -288,6 +288,7 @@ commerce_quote_back: Volver al carrito
 commerce_quote_name: Nombre
 commerce_quote_email: Email
 commerce_quote_phone: Teléfono
+commerce_quote_phone_label: Teléfono (para la empresa de reparto)
 commerce_quote_country: País
 commerce_quote_postal: Código postal
 commerce_quote_address: Dirección

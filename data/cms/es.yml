@@ -1659,6 +1659,8 @@ page_commerce_id_hint: UUID estable asignado por la herramienta de productos del
 page_commerce_active: Disponible en el carrito
 page_commerce_active_hint: Habilita los controles del carrito, pero no autoriza cobros.
 page_commerce_quote: Solo presupuesto
+page_commerce_code: Código del producto
+page_commerce_code_hint: Tu código interno del producto, por ejemplo 60F50P. Sale en el concepto de la factura si el formato lo incluye. No lo cambies una vez usado.
 page_commerce_weight_kg: Peso embalado (kg)
 page_commerce_weight_kg_hint: Peso del producto ya embalado para enviarlo solo. Si falta, el pedido va a presupuesto cuando el envío tiene límite de peso.
 page_commerce_dimensions_cm: Medidas de la caja (cm)

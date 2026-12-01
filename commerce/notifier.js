@@ -71,7 +71,8 @@ const MERCHANT = Object.freeze({
     invoiceAttached: 'Factura PDF adjunta.',
     invoiceFailed: code => `Factura no generada (${code}). Se puede obtener desde el panel de administración cuando se corrija.`,
     creditNoteAttached: 'Factura rectificativa PDF adjunta.',
-    creditNoteFailed: code => `Factura rectificativa no generada (${code}). Emítela a mano.`
+    creditNoteFailed: code => `Factura rectificativa no generada (${code}). Emítela a mano.`,
+    panel: 'Abrir Pedidos'
   },
   en: {
     subjects: {
@@ -127,7 +128,8 @@ const MERCHANT = Object.freeze({
     invoiceAttached: 'Invoice PDF attached.',
     invoiceFailed: code => `Invoice not issued (${code}). It can be downloaded from the admin panel once fixed.`,
     creditNoteAttached: 'Credit note PDF attached.',
-    creditNoteFailed: code => `Credit note not issued (${code}). Issue it by hand.`
+    creditNoteFailed: code => `Credit note not issued (${code}). Issue it by hand.`,
+    panel: 'Open Orders'
   }
 })
 
@@ -283,10 +285,13 @@ export function renderOrderNotice ({ item, order, site, merchantDetails = false,
     }
   }
   const note = merchantDetails ? invoiceNote : m.summaryNote
+  // Orders panel of the CMS (14.33): direct link for owners who work on several computers.
+  const panelUrl = catalog?.adminRepo && site ? `https://${site}/admin/orders/` : ''
   const explain = custom.intro || (m.explain[item.event_type] ? { text: m.explain[item.event_type], html: escapeHtml(m.explain[item.event_type]) } : null)
   const text = [subject, ...(explain ? ['', explain.text] : []), '', ...rows.map(([key, value]) => `${key}: ${value}`), '', m.items, ...lines, '',
     ...blocks.flatMap(block => [`${block.title}:`, ...(block.rows ? block.rows.map(([key, value]) => `${key}: ${value}`) : block.lines), '']),
-    ...(note ? [note, ''] : [])].join('\n')
+    ...(note ? [note, ''] : []),
+    ...(panelUrl ? [`${m.panel}: ${panelUrl}`, ''] : [])].join('\n')
   const foot = [
     [m.subtotal, amount(totals.subtotalMinor ?? snapshot.subtotalMinor)],
     ...discount,
@@ -305,7 +310,8 @@ export function renderOrderNotice ({ item, order, site, merchantDetails = false,
       right: [1, 2]
     }) +
     blocks.map(block => block.rows ? keyValueTable(block.rows, block.title) : htmlTable({ head: [block.title], rows: block.lines.map(line => [line]) })).join('') +
-    (note ? `<p style="font-family:Arial,sans-serif;font-size:13px;color:#555">${escapeHtml(note)}</p>` : '')
+    (note ? `<p style="font-family:Arial,sans-serif;font-size:13px;color:#555">${escapeHtml(note)}</p>` : '') +
+    (panelUrl ? `<p style="${PARAGRAPH};margin:16px 0 0"><a href="${escapeHtml(panelUrl)}" style="font-weight:bold">${escapeHtml(m.panel)}</a> · ${escapeHtml(panelUrl)}</p>` : '')
   return { subject, text, html }
 }
 

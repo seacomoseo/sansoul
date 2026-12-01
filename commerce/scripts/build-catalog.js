@@ -95,9 +95,16 @@ function buildProducts (root, currency, minorUnit) {
       if (dimensionsCm.length !== 3 || dimensionsCm.some(value => !Number.isFinite(value) || value <= 0 || value > 1000 || Math.round(value * 10) !== value * 10)) throw new Error(`${filename}: invalid_commerce_dimensions_cm`)
     }
 
+    // Owner's own product code (14.33): printed on invoices with {code}; the SKU stays the identity.
+    let code = null
+    if (front.commerce_code !== undefined && front.commerce_code !== null && front.commerce_code !== '') {
+      code = String(front.commerce_code).trim()
+      if (!CODE.test(code)) throw new Error(`${filename}: invalid_commerce_code`)
+    }
+
     const idKey = id.toLowerCase()
-    const product = byId.get(idKey) || { id, sku, active, quote, priceMinor, weightGrams, ...(dimensionsCm ? { dimensionsCm } : {}), names: Object.create(null) }
-    if (product.id !== id || product.sku !== sku || product.active !== active || product.quote !== quote || product.priceMinor !== priceMinor || product.weightGrams !== weightGrams || String(product.dimensionsCm ?? '') !== String(dimensionsCm ?? '')) throw new Error(`${filename}: translated_commerce_fields_mismatch`)
+    const product = byId.get(idKey) || { id, sku, active, quote, priceMinor, weightGrams, ...(dimensionsCm ? { dimensionsCm } : {}), ...(code ? { code } : {}), names: Object.create(null) }
+    if (product.id !== id || product.sku !== sku || product.active !== active || product.quote !== quote || product.priceMinor !== priceMinor || product.weightGrams !== weightGrams || String(product.dimensionsCm ?? '') !== String(dimensionsCm ?? '') || (product.code ?? null) !== code) throw new Error(`${filename}: translated_commerce_fields_mismatch`)
     const language = languageOf(filename)
     if (product.names[language]) throw new Error(`${filename}: duplicate_product_language`)
     product.names[language] = title.trim()
@@ -223,6 +230,7 @@ function validateNotes (notes) {
 
 // Stripe allows three custom fields per Checkout Session.
 const CHECKOUT_FIELDS = ['recipient_phone', 'delivery_notes']
+const CODE = /^[\p{L}\p{N}][\p{L}\p{N} ._+\/-]{0,39}$/u
 
 function panelRepository (root) {
   const repo = /^[\w.-]+\/[\w.-]+$/
@@ -284,7 +292,7 @@ function invoiceBranding (root, source, origin) {
 function makeCatalog (root) {
   const theme = JSON.parse(readFileSync(enginePackage(root), 'utf8'))
   const config = readCommerceConfig(root)
-  const allowedConfigKeys = new Set(['enabled', 'functions_enabled', 'origin', 'currency', 'stock_mode', 'checkout_approved', 'checkout_legal_version', 'checkout_destination_countries', 'checkout_tax_policy', 'checkout_shipping_policy', 'totals_policy', 'notes', 'cart_quote', 'privacy_retention', 'delivery_retention_days', 'order_notices', 'invoice', 'checkout_fields', 'checkout_tax_id', 'checkout_terms', 'checkout_terms_text', 'audience', 'admin_panel', 'order_documents', 'quotes'])
+  const allowedConfigKeys = new Set(['enabled', 'functions_enabled', 'origin', 'currency', 'stock_mode', 'checkout_approved', 'checkout_legal_version', 'checkout_destination_countries', 'checkout_tax_policy', 'checkout_shipping_policy', 'totals_policy', 'notes', 'cart_quote', 'privacy_retention', 'delivery_retention_days', 'order_notices', 'invoice', 'checkout_fields', 'checkout_phone', 'checkout_tax_id', 'checkout_terms', 'checkout_terms_text', 'audience', 'admin_panel', 'order_documents', 'quotes'])
   if (Object.keys(config).some(key => !allowedConfigKeys.has(key))) throw new Error('data/commerce.yml: unknown_configuration_key')
   if (config.functions_enabled !== undefined && typeof config.functions_enabled !== 'boolean') throw new Error('data/commerce.yml: functions_enabled_must_be_boolean')
   validateNotes(config.notes)
@@ -299,6 +307,8 @@ function makeCatalog (root) {
   if (!Array.isArray(fields) || fields.some(field => !CHECKOUT_FIELDS.includes(field)) || new Set(fields).size !== fields.length || fields.length > 3) throw new Error(`data/commerce.yml: checkout_fields_subset_of_${CHECKOUT_FIELDS.join('|')}`)
   if (config.checkout_tax_id !== undefined && typeof config.checkout_tax_id !== 'boolean') throw new Error('data/commerce.yml: checkout_tax_id_must_be_boolean')
   const taxIdCollection = config.checkout_tax_id ?? Boolean(invoice)
+  // Buyer phone required on Stripe's page and in the quote form (14.33), for the courier.
+  if (config.checkout_phone !== undefined && typeof config.checkout_phone !== 'boolean') throw new Error('data/commerce.yml: checkout_phone_must_be_boolean')
   // Terms checkbox (proof of acceptance with the legal version) and audience (contacts
   // with an optional promotions consent). Both opt-in; texts are rendered by the theme.
   if (config.checkout_terms !== undefined && typeof config.checkout_terms !== 'boolean') throw new Error('data/commerce.yml: checkout_terms_must_be_boolean')
@@ -322,7 +332,8 @@ function makeCatalog (root) {
     ...(invoice ? { invoice } : {}),
     ...(notices ? { notices } : {}),
     ...(fields.length ? { checkoutFields: fields } : {}),
-    ...(taxIdCollection ? { taxIdCollection: true } : {})
+    ...(taxIdCollection ? { taxIdCollection: true } : {}),
+    ...(config.checkout_phone ? { phoneRequired: true } : {})
   }
   if (config.enabled !== true) {
     const checkout = buildCheckoutApproval(config)
