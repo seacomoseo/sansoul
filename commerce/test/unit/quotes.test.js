@@ -186,9 +186,9 @@ test('quote totals: inclusive tax with percent discount, exempt and exclusive', 
   assert.equal(exclusive.netMinor, 29350)
   assert.equal(exclusive.totalMinor, exclusive.netMinor + exclusive.taxMinor)
 
-  assert.throws(() => normalizeQuoteInput({ ...INPUT, lines: [] }, catalog), /invalid_quote_lines/)
-  assert.throws(() => normalizeQuoteInput({ ...INPUT, customer: { ...INPUT.customer, email: 'nope' } }, catalog), /invalid_quote_email/)
-  assert.throws(() => normalizeQuoteInput({ ...INPUT, discount: { type: 'percent', value: 20000 } }, catalog), /invalid_quote_discount/)
+  assert.throws(() => normalizeQuoteInput({ ...INPUT, discount: { type: 'percent', value: 20000 } }, catalog), error => error.code === 'invalid_quote_discount' && error.fields[0] === 'discount')
+  assert.throws(() => normalizeQuoteInput({ ...INPUT, lines: [INPUT.lines[0], { ...INPUT.lines[1], unit_minor: -1 }] }, catalog), error => error.code === 'invalid_quote_amount' && error.fields[0] === 'lines.1.unit_minor')
+  assert.throws(() => normalizeQuoteInput({ ...INPUT, customer: { ...INPUT.customer, name: 'x'.repeat(121) } }, catalog), error => error.fields[0] === 'customer.name')
   assert.throws(() => normalizeQuoteInput({ ...INPUT, extra: 1 }, catalog), /invalid_quote/)
 })
 
@@ -281,10 +281,11 @@ test('proforma: save, preview, send, pay by card and invoice with discount', asy
     assert.match(notice.text, /Descuento: -28,50/)
     assert.match(notice.text, /1 × Embalaje especial —/)
     // Orders panel link (14.33) only when the project has the panel.
-    assert.equal(Boolean(catalog.adminRepo), notice.text.includes("/admin/orders/"))
+    assert.equal(Boolean(catalog.adminRepo), notice.text.includes('/admin/#/pages/orders'))
     const withPanel = renderOrderNotice({ item: { order_id: order.id, event_type: "payment.paid" }, order: { ...paid, ...details }, site: "shop.example.invalid", merchantDetails: true, catalog: { ...catalog, adminRepo: "owner/repo" } })
-    assert.match(withPanel.text, /Abrir Pedidos: https:\/\/shop\.example\.invalid\/admin\/orders\//)
-    assert.match(withPanel.html, /<a href="https:\/\/shop\.example\.invalid\/admin\/orders\/"/)
+    // 14.36: the CMS route, so it opens with the sidebar, the theme and the sign-in.
+    assert.match(withPanel.text, /Abrir Pedidos: https:\/\/shop\.example\.invalid\/admin\/#\/pages\/orders\n/)
+    assert.match(withPanel.html, /<a href="https:\/\/shop\.example\.invalid\/admin\/#\/pages\/orders"/)
 
     // The link of a paid proforma says so.
     assert.match(await (await worker.fetch(new Request(link[0]), env)).text(), /ya está pagado/)
@@ -356,4 +357,74 @@ test('proforma link: unknown token and disabled quotes', async () => {
   assert.equal((await worker.fetch(new Request(`${ORIGIN}/api/commerce/quote/short`), environment(db))).status, 404)
   const disabled = { ...catalogFor(), quotes: undefined }
   assert.equal((await admin(environment(db), disabled, 'quotes')).status, 404)
+})
+
+test('proforma draft (14.36): saved half-done; sending, the PDF and a transfer name what is missing', async () => {
+  const { db } = database()
+  const catalog = catalogFor({ transfer: true })
+  const mail = gmail()
+  const realFetch = globalThis.fetch
+  globalThis.fetch = mail.fetch
+  try {
+    const env = environment(db)
+    // Only the customer name, as Saray tried: a draft with no email, no lines.
+    const created = await admin(env, catalog, 'quotes', { method: 'POST', body: { customer: { name: 'Colegio Ficticio' } } })
+    assert.equal(created.status, 201)
+    const { quote } = await created.json()
+    assert.equal(quote.status, 'draft')
+    assert.equal(quote.total_minor, 0)
+    assert.equal(quote.data.customer.country, 'ES')
+    assert.deepEqual(quote.data.lines, [])
+
+    // Completed little by little: a half-typed email, a line without description and quantity 0.
+    const edited = await admin(env, catalog, 'quotes', { method: 'POST', body: { id: quote.id, customer: { name: 'Colegio Ficticio', email: 'secretaria@', country: 'ES' }, lines: [{ product_id: PRODUCT, description: '', quantity: 0, unit_minor: 14000 }] } })
+    assert.equal(edited.status, 200)
+    assert.equal((await edited.json()).quote.data.customer.email, 'secretaria@')
+
+    const send = await admin(env, catalog, `quotes/${quote.id}/send`, { method: 'POST' })
+    assert.equal(send.status, 409)
+    assert.deepEqual(await send.json(), { error: 'quote_incomplete', fields: ['customer.email', 'lines.0.description', 'lines.0.quantity'] })
+    assert.equal(mail.sent.length, 0)
+
+    const pdf = await admin(env, catalog, `quotes/${quote.id}/proforma.pdf`)
+    assert.equal(pdf.status, 409)
+    assert.deepEqual((await pdf.json()).fields, ['lines.0.description', 'lines.0.quantity'])
+
+    const transfer = await admin(env, catalog, `quotes/${quote.id}/transfer`, { method: 'POST' })
+    assert.equal(transfer.status, 409)
+    assert.deepEqual((await transfer.json()).fields, ['customer.email', 'customer.line1', 'customer.locality', 'customer.postal_code', 'lines.0.description', 'lines.0.quantity'])
+
+    // A malformed value still fails on save, naming the field.
+    const bad = await admin(env, catalog, 'quotes', { method: 'POST', body: { id: quote.id, customer: { name: 'Colegio Ficticio' }, shipping_minor: -1 } })
+    assert.equal(bad.status, 400)
+    assert.deepEqual(await bad.json(), { error: 'invalid_quote_amount', fields: ['shipping_minor'] })
+
+    // Complete: it goes out.
+    const complete = await admin(env, catalog, 'quotes', { method: 'POST', body: { id: quote.id, customer: { name: 'Colegio Ficticio', email: 'secretaria@example.invalid', country: 'ES' }, lines: [{ product_id: PRODUCT, description: 'Cuaderno ADN', quantity: 1, unit_minor: 14000 }] } })
+    assert.equal(complete.status, 200)
+    assert.equal((await admin(env, catalog, `quotes/${quote.id}/proforma.pdf`)).status, 200)
+    assert.equal((await admin(env, catalog, `quotes/${quote.id}/send`, { method: 'POST' })).status, 200)
+    assert.equal(mail.sent.length, 1)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test('orders list scope (14.36): paid orders by default in the panel, unfinished checkouts apart', async () => {
+  const { db, sqlite } = database()
+  const catalog = catalogFor()
+  const env = environment(db)
+  const insert = sqlite.prepare(`INSERT INTO orders (id, idempotency_key, catalog_release, currency, amount_total_minor, snapshot_json, payment_status, fulfillment_status, reservation_state, created_at, updated_at, expires_at)
+    VALUES (?, ?, 'r', 'eur', 2890, '{"items":[]}', ?, ?, 'unreserved', ?, ?, ?)`)
+  const rows = [['paid', 'ready'], ['refunded', 'cancelled'], ['pending', 'awaiting_payment'], ['expired', 'awaiting_payment'], ['failed', 'awaiting_payment']]
+  rows.forEach(([payment, fulfillment], index) => {
+    const id = `0000000${index}-0000-4000-8000-000000000000`
+    sqlite.prepare("INSERT INTO commerce_idempotency (idempotency_key, request_hash, order_id, snapshot_json, status, created_at, updated_at, expires_at) VALUES (?, 'h', ?, '{}', 'creating', 1, 1, 1)").run(`k${index}`, id)
+    insert.run(id, `k${index}`, payment, fulfillment, 100 + index, 100 + index, 100 + index)
+  })
+  const list = async query => (await (await admin(env, catalog, `orders?${query}`)).json()).orders.map(order => order.payment_status)
+  assert.deepEqual(await list('scope=paid'), ['refunded', 'paid'])
+  assert.deepEqual(await list('scope=unpaid'), ['failed', 'expired', 'pending'])
+  assert.equal((await list('')).length, 5)
+  assert.equal((await admin(env, catalog, 'orders?scope=nope')).status, 400)
 })

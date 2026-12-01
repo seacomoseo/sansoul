@@ -125,6 +125,8 @@ async function unsubscribeContact (request, db, now) {
   return jsonResponse({ unsubscribed: true, already: true })
 }
 
+const ORDER_SCOPES = Object.freeze({ paid: ['paid', 'partially_refunded', 'refunded'], unpaid: ['pending', 'failed', 'expired'] })
+
 async function listOrders (db, url, defaultLimit = 50, withDocuments = false) {
   const limitText = url.searchParams.get('limit') || String(defaultLimit)
   const limit = Number(limitText)
@@ -135,6 +137,11 @@ async function listOrders (db, url, defaultLimit = 50, withDocuments = false) {
   const validFulfillment = ['awaiting_payment', 'ready', 'manufacturing', 'shipped', 'cancelled', 'inventory_exception']
   if (paymentStatus && !validPayments.includes(paymentStatus)) throw new CommerceError('invalid_payment_status')
   if (fulfillmentStatus && !validFulfillment.includes(fulfillmentStatus)) throw new CommerceError('invalid_fulfillment_status')
+  // `scope` (14.36): `paid` lists orders with a payment (paid or refunded), the
+  // panel's default; `unpaid` the checkouts nobody finished (pending, failed or
+  // expired). Without it, every order, as before.
+  const scope = url.searchParams.get('scope')
+  if (scope && !Object.hasOwn(ORDER_SCOPES, scope)) throw new CommerceError('invalid_scope')
   const documents = url.searchParams.get('documents')
   if (documents && (!withDocuments || !['pending', 'sent'].includes(documents))) throw new CommerceError('invalid_documents')
   const cursorText = url.searchParams.get('cursor')
@@ -154,6 +161,7 @@ async function listOrders (db, url, defaultLimit = 50, withDocuments = false) {
     FROM orders o LEFT JOIN order_delivery_details d ON d.order_id = o.id
       ${withDocuments ? 'LEFT JOIN order_documents s ON s.order_id = o.id' : ''}
     WHERE (? IS NULL OR o.payment_status = ?) AND (? IS NULL OR o.fulfillment_status = ?)
+      ${scope ? `AND o.payment_status IN (${ORDER_SCOPES[scope].map(status => `'${status}'`).join(', ')})` : ''}
       ${withDocuments ? `AND (? IS NULL OR (? = 'sent' AND s.order_id IS NOT NULL)
         OR (? = 'pending' AND s.order_id IS NULL AND o.payment_status IN ('paid', 'partially_refunded') AND o.fulfillment_status <> 'cancelled'))` : ''}
       AND (? IS NULL OR o.created_at < ? OR (o.created_at = ? AND o.id < ?))

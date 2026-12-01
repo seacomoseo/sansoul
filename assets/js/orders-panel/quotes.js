@@ -36,6 +36,15 @@ const TEXT = {
     lines: 'Líneas',
     product: 'Producto',
     other: 'Otro concepto',
+    searchProduct: 'Buscar por nombre o código',
+    noMatches: 'Ningún producto coincide.',
+    sortProducts: 'Ordenar productos',
+    sortName: 'Por nombre (A-Z)',
+    sortExcel: 'Orden del catálogo',
+    sortCode: 'Por código',
+    line: n => `línea ${n}`,
+    noName: 'Sin nombre',
+    draftHint: 'Puedes guardar el borrador a medias. Para enviarlo, ver el PDF o marcar la transferencia hacen falta nombre, correo y al menos una línea con concepto y cantidad.',
     description: 'Concepto',
     quantity: 'Cant.',
     unit: 'Precio',
@@ -85,7 +94,10 @@ const TEXT = {
       invalid_quote_country: 'Elige el país.',
       invalid_quote_lines: 'Revisa las líneas: cada una necesita concepto, cantidad (1-999) y precio.',
       invalid_quote_discount: 'Revisa el descuento.',
-      invalid_quote: 'Revisa los datos: falta algo obligatorio o hay un valor no válido.',
+      invalid_quote: 'Revisa este dato:',
+      invalid_quote_amount: 'Revisa el importe (solo números, p. ej. 12,50):',
+      invalid_quote_validity: 'La validez va de 1 a 90 días.',
+      quote_incomplete: 'Falta completar o no es válido:',
       quote_address_required: 'Para marcar la transferencia completa dirección, localidad y código postal del cliente.',
       invalid_postal_code: 'El código postal no es válido para ese país.',
       quote_exists: 'Esa solicitud ya tiene proforma.',
@@ -128,6 +140,15 @@ const TEXT = {
     lines: 'Lines',
     product: 'Product',
     other: 'Other item',
+    searchProduct: 'Search by name or code',
+    noMatches: 'No product matches.',
+    sortProducts: 'Sort products',
+    sortName: 'By name (A-Z)',
+    sortExcel: 'Catalog order',
+    sortCode: 'By code',
+    line: n => `line ${n}`,
+    noName: 'No name',
+    draftHint: 'You can save a half-done draft. To send it, view the PDF or mark the transfer it needs name, email and at least one line with description and quantity.',
     description: 'Description',
     quantity: 'Qty',
     unit: 'Price',
@@ -177,7 +198,10 @@ const TEXT = {
       invalid_quote_country: 'Choose the country.',
       invalid_quote_lines: 'Check the lines: each needs a description, quantity (1-999) and price.',
       invalid_quote_discount: 'Check the discount.',
-      invalid_quote: 'Check the data: something required is missing or a value is not valid.',
+      invalid_quote: 'Check this field:',
+      invalid_quote_amount: 'Check the amount (numbers only, e.g. 12.50):',
+      invalid_quote_validity: 'Validity goes from 1 to 90 days.',
+      quote_incomplete: 'Missing or not valid:',
       quote_address_required: 'To mark the transfer, fill in the customer address, city and postal code.',
       invalid_postal_code: 'The postal code is not valid for that country.',
       quote_exists: 'That request already has a pro forma.',
@@ -206,6 +230,34 @@ const EU = new Set(['ES', 'PT', 'FR', 'IT', 'DE', 'BE', 'NL', 'LU', 'IE', 'AT', 
 const NO_VAT_ES = /^(35|38|51|52)/
 
 const fold = value => String(value || '').normalize('NFD').replace(/[̀-ͯ]/g, '').trim().toLowerCase()
+
+// Product picker of proforma lines (14.36): the owner's code (commerce_code, else
+// the SKU), a search by name or code and a chosen order.
+export const productCode = product => product.code || product.sku
+export const productLabel = product => `${productCode(product)} · ${product.name}`
+
+// `name`: alphabetical; `catalog`: the site order (page weight, as in the owner's
+// spreadsheet), then name; `code`: by code.
+export function sortProducts (products, mode = 'name', lang = 'es') {
+  const byName = (a, b) => a.name.localeCompare(b.name, lang, { sensitivity: 'base', numeric: true })
+  const position = product => Number.isFinite(product.position) ? product.position : Infinity
+  const compare = mode === 'catalog'
+    ? (a, b) => (position(a) - position(b)) || byName(a, b)
+    : mode === 'code'
+      ? (a, b) => productCode(a).localeCompare(productCode(b), lang, { sensitivity: 'base', numeric: true }) || byName(a, b)
+      : byName
+  return [...products].sort(compare)
+}
+
+// Every word of the query, without accents or case, in the name or the code (or SKU).
+export function matchProducts (products, query) {
+  const words = fold(query).split(/\s+/).filter(Boolean)
+  if (!words.length) return products
+  return products.filter(product => {
+    const text = fold(`${product.name} ${product.code || ''} ${product.sku}`)
+    return words.every(word => text.includes(word))
+  })
+}
 
 function countryCode (value, fallback) {
   const text = fold(value)
@@ -248,6 +300,12 @@ export function totalWeight (lines) {
     else missing++
   }
   return { grams, missing }
+}
+
+// Submission id of a quote notice link: «#quote=<id>» on /admin/orders/ or the CMS
+// route «#/pages/orders?quote=<id>» (14.36).
+export function quoteFromHash (hash) {
+  return (String(hash || '').match(/^#(?:\/pages\/orders\?(?:[^#]*&)?)?quote=([\w-]{1,80})(?:&|$)/) || [])[1] || null
 }
 
 // "12,5" / "12.50" / "1.234,56" → minor units; null when not a number.
@@ -318,7 +376,101 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
   const T = TEXT[lang] || TEXT.en
   // `editing.node`: the editor stays built across renders (typed values survive a
   // failed save); it is rebuilt after a successful action or when opening another.
-  const tab = { data: null, forms: null, editing: null, message: '', error: '' }
+  // `invalid`: field paths the Worker rejected (14.36), marked in the editor.
+  const tab = { data: null, forms: null, editing: null, message: '', error: '', invalid: [] }
+
+  const SORT_KEY = 'sansoul-orders.product-sort'
+  function storedSort () {
+    try {
+      return localStorage.getItem(SORT_KEY) || 'name'
+    } catch {
+      return 'name'
+    }
+  }
+  tab.sort = storedSort()
+
+  // Searchable product box (combobox): typing filters by name or code; arrows,
+  // Enter and Esc work as in a select. `picker.value` is the product id ('' for
+  // «Other item»). The list opens inside the cell, so table scrolling never clips it.
+  let pickerCount = 0
+  function productPicker ({ products, selected, disabled, onPick }) {
+    const id = `product-options-${++pickerCount}`
+    const byId = new Map(products().map(product => [product.id, product]))
+    let value = byId.has(selected) ? selected : ''
+    let shown = []
+    let active = -1
+    const labelOf = productId => productId && byId.has(productId) ? productLabel(byId.get(productId)) : ''
+    const input = h('input', { class: 'input', type: 'text', role: 'combobox', 'aria-expanded': 'false', 'aria-controls': id, 'aria-autocomplete': 'list', autocomplete: 'off', placeholder: T.searchProduct, 'aria-label': T.product, title: T.searchProduct, value: labelOf(value), disabled })
+    const list = h('ul', { class: 'options', id, role: 'listbox', hidden: true })
+    const options = () => [{ id: '', label: T.other }, ...matchProducts(products(), input.value === labelOf(value) ? '' : input.value).map(product => ({ id: product.id, label: productLabel(product), product }))]
+    function draw () {
+      shown = options()
+      list.replaceChildren(...shown.map((option, index) => h('li', {
+        role: 'option',
+        id: `${id}-${index}`,
+        'aria-selected': String(index === active),
+        onmousedown: event => { event.preventDefault(); pick(index) }
+      }, option.product ? [h('span', { class: 'code' }, productCode(option.product)), option.product.name] : h('em', {}, option.label))))
+      if (shown.length === 1) list.append(h('li', { class: 'muted', 'aria-disabled': 'true' }, T.noMatches))
+      input.setAttribute('aria-activedescendant', active >= 0 ? `${id}-${active}` : '')
+      list.children[active]?.scrollIntoView?.({ block: 'nearest' })
+    }
+    function openList () {
+      if (input.disabled) return
+      active = Math.max(0, options().findIndex(option => option.id === value))
+      list.hidden = false
+      input.setAttribute('aria-expanded', 'true')
+      draw()
+    }
+    function closeList () {
+      list.hidden = true
+      input.setAttribute('aria-expanded', 'false')
+      input.removeAttribute('aria-activedescendant')
+    }
+    function pick (index) {
+      const option = shown[index]
+      if (!option) return
+      value = option.id
+      input.value = labelOf(value)
+      closeList()
+      onPick(option.product || null)
+    }
+    input.addEventListener('focus', () => input.select())
+    input.addEventListener('click', openList)
+    // While searching, the first matching product is the highlighted one (Enter picks it).
+    input.addEventListener('input', () => {
+      if (list.hidden) openList()
+      active = input.value.trim() && options().length > 1 ? 1 : 0
+      draw()
+    })
+    input.addEventListener('keydown', event => {
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+        event.preventDefault()
+        if (list.hidden) return openList()
+        active = (active + (event.key === 'ArrowDown' ? 1 : -1) + shown.length) % shown.length
+        draw()
+      } else if (event.key === 'Enter' && !list.hidden) {
+        event.preventDefault()
+        pick(active)
+      } else if (event.key === 'Escape' && !list.hidden) {
+        event.preventDefault()
+        event.stopPropagation()
+        input.value = labelOf(value)
+        closeList()
+      }
+    })
+    // Leaving the box keeps the last choice: half-typed text never changes it.
+    input.addEventListener('blur', () => {
+      input.value = labelOf(value)
+      closeList()
+    })
+    return {
+      node: h('div', { class: 'product-picker' }, input, list),
+      input,
+      get value () { return value },
+      refresh: closeList
+    }
+  }
 
   async function quoteForms () {
     if (tab.forms) return tab.forms
@@ -398,6 +550,7 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
     tab.editing = { draft, quote, request }
     tab.message = ''
     tab.error = ''
+    tab.invalid = []
     render()
     focusDetail()
   }
@@ -409,15 +562,42 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
   async function run (action) {
     tab.message = ''
     tab.error = ''
+    tab.invalid = []
     tab.editing?.showAlerts?.()
+    const before = tab.editing?.quote
     try {
       await busyWhile(action)
       if (tab.editing) tab.editing.node = null
     } catch (error) {
       if (error.status === 401 || error.code === 'signin') return fail(error)
       tab.error = errorText(error)
+      tab.invalid = Array.isArray(error.fields) ? error.fields : []
+      tab.focusInvalid = tab.invalid.length > 0
+      // Saved before failing (e.g. sending an incomplete draft): rebuild the editor
+      // on the stored proforma, so the next save updates it instead of adding one.
+      if (tab.editing && tab.editing.quote !== before) tab.editing.node = null
     }
     render()
+  }
+
+  // Same checks as missingQuoteFields() in commerce/quotes.js, before asking to
+  // confirm an action the Worker would refuse.
+  function missingFields (value, purpose, setup) {
+    const c = value.customer
+    const fields = []
+    if (!c.name.trim()) fields.push('customer.name')
+    if (purpose !== 'pdf' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.email.trim())) fields.push('customer.email')
+    if (purpose === 'transfer' && setup.shipping_applies) {
+      if (!c.line1.trim()) fields.push('customer.line1')
+      if (!c.locality.trim()) fields.push('customer.locality')
+      if (!c.postal_code.trim()) fields.push('customer.postal_code')
+    }
+    if (!value.lines.length) fields.push('lines')
+    value.lines.forEach((line, index) => {
+      if (!line.description.trim()) fields.push(`lines.${index}.description`)
+      if (!(line.quantity >= 1)) fields.push(`lines.${index}.quantity`)
+    })
+    return fields
   }
 
   function statusOf (quote) {
@@ -447,7 +627,7 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
           const status = statusOf(quote)
           const openQuote = () => open(draftFromQuote(quote), quote)
           return h('tr', { tabindex: '0', 'data-row': `quote:${quote.id}`, 'aria-current': String(tab.editing?.quote?.id === quote.id), onclick: openQuote, onkeydown: rowKeys(openQuote) },
-            h('td', { class: 'nowrap' }, quote.reference), h('td', {}, quote.data.customer.name), h('td', { class: 'nowrap' }, money(quote.total_minor, quote.currency)),
+            h('td', { class: 'nowrap' }, quote.reference), h('td', {}, quote.data.customer.name || h('span', { class: 'muted' }, T.noName)), h('td', { class: 'nowrap' }, money(quote.total_minor, quote.currency)),
             h('td', {}, h('span', { class: `chip${status === 'paid' ? ' chip-sent' : status === 'expired' ? ' chip-held' : status === 'cancelled' ? ' chip-discarded' : ''}` }, `${T.status[status]}${quote.payment_method ? ` · ${T.method[quote.payment_method]}` : ''}`)),
             h('td', { class: 'nowrap' }, date(quote.sent_at || quote.created_at)))
         }))))
@@ -500,26 +680,38 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
     // Lines: rebuilt on add/remove; inputs read back on collect().
     const lineRows = []
     const linesBody = h('tbody', {})
-    const productOptions = selected => [h('option', { value: '' }, T.other), ...setup.products.map(product => h('option', { value: product.id, selected: product.id === selected }, `${product.name} (${product.sku})`))]
+    const sortedProducts = () => sortProducts(setup.products, tab.sort, lang)
+    // «Catalog order» only when the catalog carries it (page weight, 14.36).
+    const sortModes = [['name', T.sortName], ...(setup.products.some(product => Number.isFinite(product.position)) ? [['catalog', T.sortExcel]] : []), ['code', T.sortCode]]
+    if (!sortModes.some(([mode]) => mode === tab.sort)) tab.sort = 'name'
+    const chooseSort = event => {
+      event.stopPropagation()
+      tab.sort = sortSelect.value
+      try { localStorage.setItem(SORT_KEY, tab.sort) } catch {}
+    }
+    const sortSelect = h('select', { class: 'select', onchange: chooseSort }, sortModes.map(([mode, label]) => h('option', { value: mode, selected: mode === tab.sort }, label)))
     function addLine (line) {
       const row = {
-        product: h('select', { class: 'select', disabled: locked }, productOptions(line.product_id)),
+        product: productPicker({
+          products: sortedProducts,
+          selected: line.product_id,
+          disabled: locked,
+          onPick: product => {
+            if (product) {
+              row.description.value = product.name
+              if (product.price_minor !== null) row.unit.value = formatInput(catalogPrice(product, inputs.tax.value, setup), unit, lang)
+            }
+            update()
+          }
+        }),
         description: input(line.description, { maxlength: '200' }),
         quantity: input(String(line.quantity), { type: 'number', min: '1', max: '999', class: 'input small-number' }),
         unit: input(formatInput(line.unit_minor, unit, lang), { inputmode: 'decimal', class: 'input money' }),
         amount: h('td', { class: 'nowrap amount' }),
         packaging: h('span', { class: 'packaging muted small' })
       }
-      row.product.addEventListener('change', () => {
-        const product = setup.products.find(item => item.id === row.product.value)
-        if (product) {
-          row.description.value = product.name
-          if (product.price_minor !== null) row.unit.value = formatInput(catalogPrice(product, inputs.tax.value, setup), unit, lang)
-        }
-        update()
-      })
       const remove = h('button', { class: 'button icon-button', type: 'button', title: T.removeLine, 'aria-label': T.removeLine, disabled: locked, onclick: () => { lineRows.splice(lineRows.indexOf(row), 1); row.node.remove(); update() } }, h('span', { class: 'ms', 'aria-hidden': 'true' }, 'delete'))
-      row.node = h('tr', {}, h('td', {}, row.product), h('td', {}, row.description, row.packaging), h('td', {}, row.quantity), h('td', {}, row.unit), row.amount, h('td', {}, remove))
+      row.node = h('tr', {}, h('td', {}, row.product.node), h('td', {}, row.description, row.packaging), h('td', {}, row.quantity), h('td', {}, row.unit), row.amount, h('td', {}, remove))
       lineRows.push(row)
       linesBody.append(row.node)
     }
@@ -544,7 +736,7 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
         discount = value === null ? { type: percent ? 'percent' : 'amount', value: -1 } : { type: percent ? 'percent' : 'amount', value }
       }
       return {
-        ...(quote ? { id: quote.id } : {}),
+        ...(tab.editing.quote ? { id: tab.editing.quote.id } : {}),
         submission_id: draft.submission_id || null,
         language: draft.language,
         customer: {
@@ -595,21 +787,84 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
       return result.quote
     }
 
+    // Marks what an action still needs, without asking to confirm it; true when ready.
+    function ready (purpose) {
+      const fields = missingFields(collect(), purpose, setup)
+      if (!fields.length) return true
+      tab.message = ''
+      tab.error = T.errors.quote_incomplete
+      tab.invalid = fields
+      tab.focusInvalid = true
+      tab.editing.showAlerts()
+      return false
+    }
+
     const actions = []
     if (!locked) {
       actions.push(h('button', { class: 'button', type: 'button', onclick: () => run(async () => { const wasSent = quote?.status === 'sent'; await save(); tab.message = wasSent ? T.editedAfterSend : T.saved }) }, T.save))
-      actions.push(h('button', { class: 'button primary', type: 'button', onclick: () => { const email = inputs.email.value.trim(); if (confirm(T.sendConfirm(email))) run(async () => { const saved = await save(); const result = await api(`quotes/${saved.id}/send`, { method: 'POST' }); tab.editing.quote = result.quote; tab.editing.draft = draftFromQuote(result.quote); await load(); tab.message = T.sentOk(email) }) } }, quote?.status === 'sent' ? T.resend : T.send))
+      actions.push(h('button', { class: 'button primary', type: 'button', onclick: () => { const email = inputs.email.value.trim(); if (ready('send') && confirm(T.sendConfirm(email))) run(async () => { const saved = await save(); const result = await api(`quotes/${saved.id}/send`, { method: 'POST' }); tab.editing.quote = result.quote; tab.editing.draft = draftFromQuote(result.quote); await load(); tab.message = T.sentOk(email) }) } }, quote?.status === 'sent' ? T.resend : T.send))
     }
-    if (quote) actions.push(h('button', { class: 'button', type: 'button', onclick: () => run(async () => { const saved = locked ? quote : await save(); saveBlob(await (await api(`quotes/${saved.id}/proforma.pdf`, { raw: true })).blob(), `${saved.reference}.pdf`) }) }, T.pdf))
+    if (quote) actions.push(h('button', { class: 'button', type: 'button', onclick: () => (locked || ready('pdf')) && run(async () => { const saved = locked ? quote : await save(); saveBlob(await (await api(`quotes/${saved.id}/proforma.pdf`, { raw: true })).blob(), `${saved.reference}.pdf`) }) }, T.pdf))
     if (!locked && quote) {
-      actions.push(h('button', { class: 'button', type: 'button', onclick: () => { if (confirm(T.transferConfirm)) run(async () => { const saved = await save(); const result = await api(`quotes/${saved.id}/transfer`, { method: 'POST' }); tab.editing.quote = result.quote; await load(); tab.message = T.transferOk }) } }, T.transfer))
+      actions.push(h('button', { class: 'button', type: 'button', onclick: () => { if (ready('transfer') && confirm(T.transferConfirm)) run(async () => { const saved = await save(); const result = await api(`quotes/${saved.id}/transfer`, { method: 'POST' }); tab.editing.quote = result.quote; await load(); tab.message = T.transferOk }) } }, T.transfer))
       actions.push(h('button', { class: 'button danger', type: 'button', onclick: () => { if (confirm(T.cancelConfirm)) run(async () => { const result = await api(`quotes/${quote.id}/cancel`, { method: 'POST' }); tab.editing.quote = result.quote; await load() }) } }, T.cancel))
     }
 
     const status = quote ? statusOf(quote) : null
     const alerts = h('div', { role: 'status' })
-    tab.editing.showAlerts = () => alerts.replaceChildren(...[tab.message ? h('div', { class: 'alert alert-warning' }, tab.message) : null, tab.error ? h('div', { class: 'alert alert-error' }, tab.error) : null].filter(Boolean))
-    tab.editing.showAlerts()
+    // Field paths of the Worker (and missingFields) → control and label to show.
+    const lineKeys = { description: ['description', T.description], quantity: ['quantity', T.quantity], unit_minor: ['unit', T.unit], product_id: ['product', T.product] }
+    const fieldControls = {
+      'customer.name': [inputs.name, T.name],
+      'customer.email': [inputs.email, T.email],
+      'customer.phone': [inputs.phone, T.phone],
+      'customer.country': [inputs.country, T.country],
+      'customer.postal_code': [inputs.postal, T.postal],
+      'customer.line1': [inputs.line1, T.line1],
+      'customer.line2': [inputs.line2, T.line2],
+      'customer.locality': [inputs.locality, T.locality],
+      'customer.region': [inputs.region, T.region],
+      'customer.business_name': [inputs.business, T.business],
+      'customer.tax_id': [inputs.taxId, T.taxId],
+      shipping_minor: [inputs.shipping, T.shipping],
+      discount: [inputs.discountValue, T.discount],
+      tax: [inputs.tax, T.tax],
+      delivery: [inputs.delivery, T.delivery],
+      note: [inputs.note, T.note],
+      validity_days: [inputs.validity, T.validity],
+      lines: [null, T.lines]
+    }
+    function fieldControl (path) {
+      const line = path.match(/^lines\.(\d+)(?:\.(\w+))?$/)
+      if (!line) return fieldControls[path] || [null, null]
+      const row = lineRows[Number(line[1])]
+      const [key, label] = lineKeys[line[2]] || ['description', T.description]
+      const control = row?.[key]
+      return [control?.input || control || null, `${label} (${T.line(Number(line[1]) + 1)})`]
+    }
+    tab.editing.showAlerts = () => {
+      for (const node of form.querySelectorAll('[aria-invalid="true"]')) node.removeAttribute('aria-invalid')
+      const labels = []
+      let first = null
+      for (const path of tab.invalid) {
+        const [control, label] = fieldControl(path)
+        if (control) {
+          control.setAttribute('aria-invalid', 'true')
+          first ||= control
+        }
+        if (label && !labels.includes(label)) labels.push(label)
+      }
+      const error = tab.error && labels.length ? `${tab.error} ${labels.join(', ')}.` : tab.error
+      alerts.replaceChildren(...[tab.message ? h('div', { class: 'alert alert-warning' }, tab.message) : null, error ? h('div', { class: 'alert alert-error' }, error) : null].filter(Boolean))
+      // The first marked field gets the focus once per error (after it is on the page).
+      if (first && tab.focusInvalid) {
+        tab.focusInvalid = false
+        setTimeout(() => { if (first.isConnected) first.focus() })
+      }
+    }
+    // Typing in a marked field clears its mark.
+    form.addEventListener('input', event => event.target.removeAttribute?.('aria-invalid'))
+    form.addEventListener('change', event => event.target.removeAttribute?.('aria-invalid'))
     const requestFields = request?.fields?.length ? request.fields : null
     form.append(...[
       detailHead(quote ? `${quote.reference} · ${T.status[status]}` : T.newQuote),
@@ -624,7 +879,8 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
         labelled(T.postal, inputs.postal), labelled(T.locality, inputs.locality), labelled(T.line1, inputs.line1, true), labelled(T.line2, inputs.line2, true),
         labelled(T.region, inputs.region), labelled(T.taxId, inputs.taxId), labelled(T.business, inputs.business, true)),
       h('p', { class: 'muted small' }, T.addressHint),
-      h('h3', {}, T.lines),
+      h('div', { class: 'lines-head' }, h('h3', {}, T.lines),
+        locked || !setup.products.length ? null : h('label', { class: 'sort-products' }, h('span', { class: 'muted small' }, T.sortProducts), sortSelect)),
       h('div', { class: 'table-scroll editor-lines' }, h('table', { class: 'data-table' },
         h('thead', {}, h('tr', {}, [T.product, T.description, T.quantity, T.unit, T.amount, ''].map(label => h('th', {}, label)))), linesBody)),
       weightNode,
@@ -636,9 +892,11 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
       h('p', { class: 'muted small' }, T.exemptHint, setup.tax.mode === 'inclusive' && setup.tax.rateBps ? ` ${T.exemptNetHint(String(setup.tax.rateBps / 100).replace('.', lang === 'es' ? ',' : '.'))}` : ''),
       h('label', { class: 'editor-check' }, inputs.invoice, h('span', {}, T.invoice)),
       totalsNode,
+      locked ? null : h('p', { class: 'muted small' }, T.draftHint),
       h('div', { class: 'actions' }, actions)].flat().filter(Boolean))
     update()
     tab.editing.node = h('section', { class: 'detail-pane', 'aria-label': quote ? quote.reference : T.newQuote }, form)
+    tab.editing.showAlerts()
     return tab.editing.node
   }
 

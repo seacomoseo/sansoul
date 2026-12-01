@@ -230,7 +230,7 @@ export function createQuoteRequestEnricher (catalog) {
     enriched.push([text.reason, reasonText])
 
     const sized = lines.some(line => line.size)
-    const panelUrl = panel && site && submissionId ? `https://${site}/admin/orders/#quote=${encodeURIComponent(submissionId)}` : ''
+    const panelUrl = panel && site && submissionId ? `https://${site}/admin/#/pages/orders?quote=${encodeURIComponent(submissionId)}` : ''
     const ownerRows = lines.map(line => [
       line.url ? { html: `<a href="${escapeHtml(line.url)}">${escapeHtml(line.name)}</a>` } : line.name,
       line.sku || '—',

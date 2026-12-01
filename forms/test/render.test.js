@@ -28,3 +28,13 @@ test('un aviso en cola sin título usa la ruta de la página', () => {
   })
   assert.match(text, /\n\/es\/ · #form-footer\nhttps:\/\/example\.com\/es\/#form-footer\nx\n$/)
 })
+
+test('los adjuntos que se quedan en el panel enlazan a Formularios dentro del CMS (14.36)', () => {
+  const { html, text } = renderOwner({
+    submission: { fields: [['Archivo', '']], files: [{ index: 0, name: 'plano.pdf', size: 30000000, type: 'application/pdf' }], page: '/', id: 'x' },
+    authority: { subject: 's', site: 'example.com' },
+    panel: true
+  })
+  assert.match(html + text, /https:\/\/example\.com\/admin\/#\/pages\/forms/)
+  assert.doesNotMatch(html + text, /\/admin\/forms\//)
+})

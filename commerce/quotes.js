@@ -139,25 +139,61 @@ function escapeHtml (value) {
   return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char])
 }
 
+// A validation error that names the panel fields at fault (14.36): the editor
+// marks them. Paths: 'customer.email', 'lines.0.description', 'shipping_minor'…
+function invalid (code, fields, status = 400) {
+  const error = new CommerceError(code, status)
+  error.fields = [fields].flat().filter(Boolean)
+  return error
+}
+
 // Trimmed text without control characters (line breaks only where `multiline`).
-function cleanText (value, max, { required = false, multiline = false } = {}) {
-  if (value === undefined || value === null || value === '') {
-    if (required) throw new CommerceError('invalid_quote')
-    return ''
-  }
-  if (typeof value !== 'string') throw new CommerceError('invalid_quote')
+// Drafts (14.36) accept every text empty; what a sent proforma needs is checked by
+// requireComplete().
+function cleanText (value, max, { multiline = false, field = null } = {}) {
+  if (value === undefined || value === null || value === '') return ''
+  if (typeof value !== 'string') throw invalid('invalid_quote', field)
   const text = value.replace(/\r\n?/g, '\n').trim()
   if (text.length > max || Array.from(text).some(char => {
     const code = char.charCodeAt(0)
     return (code < 32 && !(multiline && char === '\n')) || code === 127
-  })) throw new CommerceError('invalid_quote')
-  if (required && !text) throw new CommerceError('invalid_quote')
+  })) throw invalid('invalid_quote', field)
   return text
 }
 
-function amount (value) {
-  if (!Number.isSafeInteger(value) || value < 0 || value > MAX_AMOUNT) throw new CommerceError('invalid_quote')
+function amount (value, field = null) {
+  if (!Number.isSafeInteger(value) || value < 0 || value > MAX_AMOUNT) throw invalid('invalid_quote_amount', field)
   return value
+}
+
+/**
+ * What a proforma needs before it leaves the shop (14.36): name and at least one
+ * line with description and quantity to draw the PDF; a valid email to send it;
+ * the delivery address to mark a transfer (it becomes a paid order). Throws
+ * `quote_incomplete` with every missing field.
+ */
+export function missingQuoteFields (data, purpose, catalog = null) {
+  const c = data.customer || {}
+  const fields = []
+  if (!c.name) fields.push('customer.name')
+  if (purpose !== 'pdf' && !(c.email && validAddress(c.email))) fields.push('customer.email')
+  if (purpose === 'transfer' && catalog?.checkout?.shippingPolicy !== 'not_applicable') {
+    if (!c.line1) fields.push('customer.line1')
+    if (!c.locality) fields.push('customer.locality')
+    if (!c.postalCode) fields.push('customer.postal_code')
+  }
+  const lines = data.lines || []
+  if (!lines.length) fields.push('lines')
+  lines.forEach((line, index) => {
+    if (!line.description) fields.push(`lines.${index}.description`)
+    if (!(line.quantity >= 1)) fields.push(`lines.${index}.quantity`)
+  })
+  return fields
+}
+
+function requireComplete (data, purpose, catalog) {
+  const fields = missingQuoteFields(data, purpose, catalog)
+  if (fields.length) throw invalid('quote_incomplete', fields, 409)
 }
 
 function roundHalfUp (numerator, denominator) {
@@ -183,8 +219,11 @@ export function standardTax (catalog, country) {
 }
 
 /**
- * Validate what the panel sends. Customer address fields are optional for card
- * payments (Stripe collects the address) and required to mark a transfer paid.
+ * Validate what the panel saves. Since 14.36 a draft may leave anything empty
+ * (name, email, lines, descriptions, quantity 0): only malformed values fail, and
+ * each error names its field. requireComplete() checks what sending, the PDF and a
+ * transfer need. Customer address fields are optional for card payments (Stripe
+ * collects the address) and required to mark a transfer paid.
  */
 export function normalizeQuoteInput (value, catalog) {
   const keys = ['submission_id', 'language', 'customer', 'lines', 'shipping_minor', 'discount', 'tax', 'delivery', 'note', 'validity_days', 'invoice_requested']
@@ -194,70 +233,74 @@ export function normalizeQuoteInput (value, catalog) {
   const language = value.language === undefined ? (catalog?.invoice?.language || 'es') : value.language
   if (!['es', 'en'].includes(language)) throw new CommerceError('invalid_quote')
 
-  const c = value.customer
+  const c = value.customer ?? {}
   const customerKeys = ['name', 'email', 'phone', 'business_name', 'tax_id', 'line1', 'line2', 'locality', 'region', 'postal_code', 'country']
   if (!object(c) || Object.keys(c).some(key => !customerKeys.includes(key))) throw new CommerceError('invalid_quote')
-  const email = cleanText(c.email, 254, { required: true }).toLowerCase()
-  if (!validAddress(email)) throw new CommerceError('invalid_quote_email')
-  const country = typeof c.country === 'string' ? c.country.trim().toUpperCase() : ''
-  if (!COUNTRY.test(country)) throw new CommerceError('invalid_quote_country')
-  const rawPostal = cleanText(c.postal_code, 16)
+  // A half-typed email is kept as written; sending requires a valid one.
+  const email = cleanText(c.email, 254, { field: 'customer.email' }).toLowerCase()
+  const destinations = Object.keys(catalog?.checkout?.totalsPolicy?.destinations || {})
+  const country = typeof c.country === 'string' && c.country.trim() ? c.country.trim().toUpperCase() : (destinations[0] || 'ES')
+  if (!COUNTRY.test(country)) throw invalid('invalid_quote_country', 'customer.country')
+  const rawPostal = cleanText(c.postal_code, 16, { field: 'customer.postal_code' })
   const customer = {
-    name: cleanText(c.name, 120, { required: true }),
+    name: cleanText(c.name, 120, { field: 'customer.name' }),
     email,
-    phone: cleanText(c.phone, 32),
-    businessName: cleanText(c.business_name, 200),
-    taxId: cleanText(c.tax_id, 40),
-    line1: cleanText(c.line1, 200),
-    line2: cleanText(c.line2, 200),
-    locality: cleanText(c.locality, 100),
-    region: cleanText(c.region, 100),
+    phone: cleanText(c.phone, 32, { field: 'customer.phone' }),
+    businessName: cleanText(c.business_name, 200, { field: 'customer.business_name' }),
+    taxId: cleanText(c.tax_id, 40, { field: 'customer.tax_id' }),
+    line1: cleanText(c.line1, 200, { field: 'customer.line1' }),
+    line2: cleanText(c.line2, 200, { field: 'customer.line2' }),
+    locality: cleanText(c.locality, 100, { field: 'customer.locality' }),
+    region: cleanText(c.region, 100, { field: 'customer.region' }),
     postalCode: rawPostal ? (normalizePostalCode(country, rawPostal) ?? rawPostal.toUpperCase()) : '',
     country
   }
 
-  if (!Array.isArray(value.lines) || value.lines.length < 1 || value.lines.length > MAX_LINES) throw new CommerceError('invalid_quote_lines')
+  const rawLines = value.lines ?? []
+  if (!Array.isArray(rawLines) || rawLines.length > MAX_LINES) throw invalid('invalid_quote_lines', 'lines')
   const products = new Map((catalog?.products || []).map(product => [product.id.toLowerCase(), product]))
-  const lines = value.lines.map(line => {
-    if (!object(line) || Object.keys(line).some(key => !['product_id', 'description', 'quantity', 'unit_minor'].includes(key))) throw new CommerceError('invalid_quote_lines')
+  const lines = rawLines.map((line, index) => {
+    if (!object(line) || Object.keys(line).some(key => !['product_id', 'description', 'quantity', 'unit_minor'].includes(key))) throw invalid('invalid_quote_lines', `lines.${index}`)
     let product = null
     if (line.product_id !== undefined && line.product_id !== null && line.product_id !== '') {
-      if (typeof line.product_id !== 'string' || !PRODUCT_ID.test(line.product_id)) throw new CommerceError('invalid_quote_lines')
+      if (typeof line.product_id !== 'string' || !PRODUCT_ID.test(line.product_id)) throw invalid('invalid_quote_lines', `lines.${index}.product_id`)
       product = products.get(line.product_id.toLowerCase()) || null
     }
-    if (!Number.isSafeInteger(line.quantity) || line.quantity < 1 || line.quantity > MAX_QUANTITY) throw new CommerceError('invalid_quote_lines')
+    // Quantity 0 (an empty box) is allowed in a draft and counts nothing.
+    const quantity = line.quantity ?? 0
+    if (!Number.isSafeInteger(quantity) || quantity < 0 || quantity > MAX_QUANTITY) throw invalid('invalid_quote_lines', `lines.${index}.quantity`)
     return {
       productId: product ? product.id : null,
       sku: product ? product.sku : null,
       ...(product?.code ? { code: product.code } : {}),
-      description: cleanText(line.description, 200, { required: true }),
-      quantity: line.quantity,
-      unitMinor: amount(line.unit_minor)
+      description: cleanText(line.description, 200, { field: `lines.${index}.description` }),
+      quantity,
+      unitMinor: amount(line.unit_minor ?? 0, `lines.${index}.unit_minor`)
     }
   })
 
   let discount = null
   if (value.discount !== undefined && value.discount !== null) {
     const d = value.discount
-    if (!object(d) || Object.keys(d).length !== 2 || !['amount', 'percent'].includes(d.type) || !Number.isSafeInteger(d.value) || d.value < 0) throw new CommerceError('invalid_quote_discount')
+    if (!object(d) || Object.keys(d).length !== 2 || !['amount', 'percent'].includes(d.type) || !Number.isSafeInteger(d.value) || d.value < 0) throw invalid('invalid_quote_discount', 'discount')
     // Percent in basis points (1000 = 10 %).
-    if (d.type === 'percent' && d.value > 10000) throw new CommerceError('invalid_quote_discount')
-    if (d.value > 0) discount = { type: d.type, value: d.type === 'amount' ? amount(d.value) : d.value }
+    if (d.type === 'percent' && d.value > 10000) throw invalid('invalid_quote_discount', 'discount')
+    if (d.value > 0) discount = { type: d.type, value: d.type === 'amount' ? amount(d.value, 'discount') : d.value }
   }
-  if (!['standard', 'exempt'].includes(value.tax ?? 'standard')) throw new CommerceError('invalid_quote')
-  const validityDays = value.validity_days === undefined ? (catalog?.quotes?.validityDays || 15) : value.validity_days
-  if (!Number.isSafeInteger(validityDays) || validityDays < 1 || validityDays > 90) throw new CommerceError('invalid_quote')
+  if (!['standard', 'exempt'].includes(value.tax ?? 'standard')) throw invalid('invalid_quote', 'tax')
+  const validityDays = value.validity_days === undefined || value.validity_days === null || value.validity_days === 0 ? (catalog?.quotes?.validityDays || 15) : value.validity_days
+  if (!Number.isSafeInteger(validityDays) || validityDays < 1 || validityDays > 90) throw invalid('invalid_quote_validity', 'validity_days')
   if (value.invoice_requested !== undefined && typeof value.invoice_requested !== 'boolean') throw new CommerceError('invalid_quote')
   return {
     submissionId,
     language,
     customer,
     lines,
-    shippingMinor: amount(value.shipping_minor ?? 0),
+    shippingMinor: amount(value.shipping_minor ?? 0, 'shipping_minor'),
     discount,
     tax: value.tax ?? 'standard',
-    delivery: cleanText(value.delivery, 200),
-    note: cleanText(value.note, 1000, { multiline: true }),
+    delivery: cleanText(value.delivery, 200, { field: 'delivery' }),
+    note: cleanText(value.note, 1000, { multiline: true, field: 'note' }),
     validityDays,
     invoiceRequested: value.invoice_requested === true
   }
@@ -595,6 +638,8 @@ function setup (catalog, env) {
     products: (catalog.products || []).filter(product => product.active).map(product => ({
       id: product.id,
       sku: product.sku,
+      ...(product.code ? { code: product.code } : {}),
+      ...(Number.isSafeInteger(product.position) ? { position: product.position } : {}),
       name: product.names[language] || product.names.es || Object.values(product.names)[0],
       price_minor: product.quote ? null : product.priceMinor,
       weight_grams: product.weightGrams ?? null,
@@ -655,6 +700,7 @@ async function saveQuote (request, db, catalog, now) {
 
 function proformaResponse (row, catalog, env, now) {
   const data = JSON.parse(row.data_json)
+  requireComplete(data, 'pdf', catalog)
   const bytes = renderProformaPdf({ row, data, catalog, issuedAt: row.sent_at ?? now, options: paymentOptions(catalog, env, data) })
   return new Response(bytes, {
     headers: { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${quoteReference(row)}.pdf"`, 'cache-control': 'no-store' }
@@ -691,6 +737,7 @@ async function expireOpenSession (db, env, orderId) {
 async function sendQuote (db, env, catalog, row, now, fetch) {
   if (!['draft', 'sent'].includes(row.status)) throw new CommerceError('quote_locked', 409)
   const data = JSON.parse(row.data_json)
+  requireComplete(data, 'send', catalog)
   const token = randomToken()
   const sent = { ...row, version: row.version + 1, sent_at: now }
   const options = paymentOptions(catalog, env, data)
@@ -726,8 +773,8 @@ async function markTransfer (db, env, catalog, row, now) {
   if (!['draft', 'sent'].includes(row.status)) throw new CommerceError('quote_locked', 409)
   const data = JSON.parse(row.data_json)
   const c = data.customer
-  if (catalog.checkout?.shippingPolicy !== 'not_applicable' && (!c.line1 || !c.locality || !c.postalCode)) throw new CommerceError('quote_address_required', 409)
-  if (c.postalCode && Object.hasOwn(POSTAL_CODE_FORMATS, c.country) && !normalizePostalCode(c.country, c.postalCode)) throw new CommerceError('invalid_postal_code', 409)
+  requireComplete(data, 'transfer', catalog)
+  if (c.postalCode && Object.hasOwn(POSTAL_CODE_FORMATS, c.country) && !normalizePostalCode(c.country, c.postalCode)) throw invalid('invalid_postal_code', 'customer.postal_code', 409)
   const orderId = crypto.randomUUID()
   const key = `quote-${orderId}`
   const t = labelsFor(data.language)

@@ -102,12 +102,17 @@ function buildProducts (root, currency, minorUnit) {
       if (!CODE.test(code)) throw new Error(`${filename}: invalid_commerce_code`)
     }
 
+    // Site order (14.36): the page weight, as the owner sorts her spreadsheet. Only the
+    // proforma product picker uses it; translations may differ, the first one wins.
+    const position = Number.isSafeInteger(front.weight) ? front.weight : null
+
     const idKey = id.toLowerCase()
     const product = byId.get(idKey) || { id, sku, active, quote, priceMinor, weightGrams, ...(dimensionsCm ? { dimensionsCm } : {}), ...(code ? { code } : {}), names: Object.create(null) }
     if (product.id !== id || product.sku !== sku || product.active !== active || product.quote !== quote || product.priceMinor !== priceMinor || product.weightGrams !== weightGrams || String(product.dimensionsCm ?? '') !== String(dimensionsCm ?? '') || (product.code ?? null) !== code) throw new Error(`${filename}: translated_commerce_fields_mismatch`)
     const language = languageOf(filename)
     if (product.names[language]) throw new Error(`${filename}: duplicate_product_language`)
     product.names[language] = title.trim()
+    if (position !== null && product.position === undefined) product.position = position
     byId.set(idKey, product)
     const knownSku = bySku.get(sku)
     if (knownSku && knownSku !== idKey) throw new Error(`${filename}: duplicate_sku`)

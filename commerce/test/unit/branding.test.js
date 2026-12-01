@@ -117,6 +117,11 @@ test('branding: catalog compiles logo and QR, PDFs draw them, absent by default'
     assert.throws(() => buildCatalog(root), /invalid_commerce_code/)
     writeFileSync(join(root, 'content/product/kit.es.md'), product('"31 x 22 x 15"'))
     assert.equal(buildCatalog(root).products[0].code, undefined)
+    // Site order (14.36): the page weight, for the proforma product picker.
+    writeFileSync(join(root, 'content/product/kit.es.md'), coded('"BNa/K"').replace('title: Kit', 'weight: 7\ntitle: Kit'))
+    assert.equal(buildCatalog(root).products[0].position, 7)
+    writeFileSync(join(root, 'content/product/kit.es.md'), coded('"BNa/K"').replace('title: Kit', 'weight: null\ntitle: Kit'))
+    assert.equal(buildCatalog(root).products[0].position, undefined)
     writeFileSync(join(root, 'data/commerce.yml'), `checkout_phone: true\n${base}`)
     assert.equal(buildCatalog(root).phoneRequired, true)
     writeFileSync(join(root, 'data/commerce.yml'), `checkout_phone: yes please\n${base}`)

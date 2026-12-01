@@ -42,6 +42,28 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.36.0 — 2026-12-01 — Proformas a medias, buscador de productos y enlaces a la ruta del CMS
+
+**Impacto:** panel «Pedidos» y correos de avisos, sin cambios de configuración ni migraciones D1. (1) Una proforma se
+guarda como borrador con cualquier dato vacío (solo el nombre, sin correo, sin líneas o con cantidad 0); enviar, ver el
+PDF o marcar la transferencia exigen nombre, correo válido y líneas con concepto y cantidad (y la dirección, para la
+transferencia). Cuando falta algo, el Worker responde `quote_incomplete` con la lista `fields` y el editor marca esos
+campos y los nombra; un valor mal escrito (p. ej. un importe) también dice cuál es. (2) El producto de cada línea se
+elige con un buscador por nombre o código que muestra el código del producto (`commerce_code`, o el SKU si no hay),
+ordenado por nombre, por el orden del catálogo (`weight` de la ficha, que el catálogo guarda como `position`) o por
+código. (3) La lista de pedidos muestra solo los pagados (o reembolsados); los pagos que alguien abrió y no terminó
+(pendientes, fallidos o caducados) pasan al filtro «Sin pagar». La API acepta `scope=paid|unpaid` (sin él, todo, como
+antes) y la descarga CSV del panel usa `scope=paid`. (4) Los enlaces de los correos apuntan a la ruta del CMS:
+`/admin/#/pages/orders` (avisos de pedidos), `/admin/#/pages/orders?quote=<id>` (solicitudes de presupuesto) y
+`/admin/#/pages/forms` (adjuntos grandes de formularios), para que se abran con la barra lateral, el tema y el inicio
+de sesión del CMS. El panel lee `quote` de la ruta del CMS (ventana padre) y sigue aceptando `/admin/orders/#quote=<id>`.
+
+**Acciones obligatorias:** ninguna.
+
+**Validación:** en Pedidos → Presupuestos, «Proforma sin solicitud» con solo el nombre se guarda; «Enviar al cliente»
+marca Correo y las líneas que faltan. El buscador de la línea encuentra un producto por su código. En Pedidos no aparecen
+pagos sin terminar salvo en «Sin pagar». `https://<sitio>/admin/#/pages/orders` abre Pedidos dentro del CMS.
+
 ## 14.35.0 — 2026-12-01 — Zonas por código postal y presupuesto del carrito en el CMS
 
 **Impacto:** dos opciones nuevas del comercio, ambas opcionales; sin ellas nada cambia. (1) `zones` dentro de un destino

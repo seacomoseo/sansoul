@@ -351,6 +351,20 @@ svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
 .editor-lines .input.money { min-width: 72px; }
 .editor-lines .packaging { display: block; margin-top: 2px; }
 .editor-lines .input.small-number { min-width: 56px; }
+.editor [aria-invalid="true"] { border-color: hsl(var(--sui-error-color-hue) 70% 50%); box-shadow: 0 0 0 1px hsl(var(--sui-error-color-hue) 70% 50%); }
+/* Product picker of proforma lines (14.36): search by name or code, list inside the cell. */
+.lines-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; margin: 20px 0 8px; }
+.lines-head h3 { margin: 0; }
+.sort-products { display: flex; align-items: center; gap: 6px; }
+.sort-products .select { width: auto; }
+.product-picker { min-width: 220px; }
+.editor-lines td { vertical-align: top; }
+.product-picker .options { margin: 4px 0 0; padding: 4px 0; list-style: none; max-height: 240px; overflow: auto; border: 1px solid hsl(var(--sui-border-color-3-hsl)); border-radius: 6px; background: hsl(var(--sui-background-color-1-hsl)); }
+.product-picker .options[hidden] { display: none; }
+.product-picker li { padding: 4px 8px; cursor: pointer; font-size: var(--sui-font-size-small); color: hsl(var(--sui-foreground-color-2-hsl)); }
+.product-picker li[aria-selected="true"] { background: hsl(var(--sui-background-color-3-hsl)); }
+.product-picker li[aria-disabled="true"] { cursor: default; }
+.product-picker .code { display: inline-block; min-width: 4.5em; margin-inline-end: 6px; font-weight: 600; }
 .table-scroll.compact { flex: none; max-height: 40vh; }
 @media (max-width: 599px) { .editor-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 899px) { .editor .totals { grid-template-columns: 1fr auto; gap: 4px 16px; } .editor .totals dd { margin: 0; } }

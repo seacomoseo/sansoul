@@ -181,7 +181,7 @@ Brevo, SMTP2GO y SMTP: ver [mail/README.md](../mail/README.md).
 
 ## Panel del proyecto
 
-`/admin/forms/` (página «Formularios» dentro de Sveltia CMS) muestra los envíos
+`/admin/forms/` (página «Formularios» dentro de Sveltia CMS, en la ruta `/admin/#/pages/forms`, que es la que enlazan los avisos) muestra los envíos
 en tablas: **Todos**, **Atención** (fallidos y retenidos que piden una
 decisión), **Revisión** (posible spam) y **Tabla** (un formulario, con sus
 campos como columnas). Cada tabla se ordena por cualquier columna, se filtra

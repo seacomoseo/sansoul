@@ -286,7 +286,7 @@ export function renderOrderNotice ({ item, order, site, merchantDetails = false,
   }
   const note = merchantDetails ? invoiceNote : m.summaryNote
   // Orders panel of the CMS (14.33): direct link for owners who work on several computers.
-  const panelUrl = catalog?.adminRepo && site ? `https://${site}/admin/orders/` : ''
+  const panelUrl = catalog?.adminRepo && site ? `https://${site}/admin/#/pages/orders` : ''
   const explain = custom.intro || (m.explain[item.event_type] ? { text: m.explain[item.event_type], html: escapeHtml(m.explain[item.event_type]) } : null)
   const text = [subject, ...(explain ? ['', explain.text] : []), '', ...rows.map(([key, value]) => `${key}: ${value}`), '', m.items, ...lines, '',
     ...blocks.flatMap(block => [`${block.title}:`, ...(block.rows ? block.rows.map(([key, value]) => `${key}: ${value}`) : block.lines), '']),

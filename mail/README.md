@@ -170,7 +170,7 @@ destino de los adjuntos. Las respuestas ambiguas conservan la cuenta original.
 - Más de 1 MB con una cuenta Gmail para `drive`: se suben a su Drive y el correo
   los enlaza (puede salir por Brevo, SMTP2GO o SMTP con los enlaces de Drive).
 - Sin Gmail: los archivos de más de 1 MB en total se quedan en KV (TTL de 90
-  días) y el aviso enlaza a `/admin/forms/`, donde se descargan.
+  días) y el aviso enlaza a `/admin/#/pages/forms` (Formularios dentro del CMS), donde se descargan.
 - CPU medida en Workers Free (cuenta SanSoul, 2026-11-19, `cpuTime` de
   `wrangler tail`, 3 rondas, solo la codificación del adjunto):
 

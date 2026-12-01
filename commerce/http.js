@@ -20,7 +20,8 @@ export function errorResponse (error) {
   const code = known ? error.code : 'internal_error'
   // Unexpected failures stay opaque to clients but visible in runtime logs; never log request data.
   if (!known) console.error('commerce_internal_error', error?.name, String(error?.message || error).slice(0, 300))
-  return jsonResponse({ error: code }, status)
+  // `fields` (14.36): form fields at fault, for editors that mark them.
+  return jsonResponse({ error: code, ...(known && Array.isArray(error.fields) && error.fields.length ? { fields: error.fields } : {}) }, status)
 }
 
 export async function readJsonBody (request, maxBytes = 8192) {

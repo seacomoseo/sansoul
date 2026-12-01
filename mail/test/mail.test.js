@@ -505,7 +505,7 @@ describe('files', () => {
     const job = await owner(id)
     assert.deepEqual([job.state, job.authority.files.mode], ['sent', 'panel'])
     assert.equal(providers.state.brevo[0].attachment, undefined)
-    assert.match(providers.state.brevo[0].textContent, /example\.test\/admin\/forms\//)
+    assert.match(providers.state.brevo[0].textContent, /example\.test\/admin\/#\/pages\/forms/)
   })
 
   test('releasing a hold replans a large file using the real delivery account', async () => {
@@ -519,7 +519,7 @@ describe('files', () => {
     assert.equal((await release(id)).status, 200)
     const job = await owner(id)
     assert.deepEqual([job.state, job.authority.files.mode], ['sent', 'panel'])
-    assert.match(providers.state.brevo[0].textContent, /https:\/\/example\.test\/admin\/forms\//)
+    assert.match(providers.state.brevo[0].textContent, /https:\/\/example\.test\/admin\/#\/pages\/forms/)
     assert.equal(google.state.driveCalls.length, 0)
     const submission = await bindings.db.prepare('SELECT files, files_purged_at FROM forms_submissions WHERE id = ?').bind(id).first()
     assert.equal(submission.files_purged_at, null)
@@ -534,7 +534,7 @@ describe('files', () => {
     assert.deepEqual([job.state, job.authority.files.mode], ['sent', 'panel'])
     const mail = providers.state.brevo[0]
     assert.equal(mail.attachment, undefined)
-    assert.match(mail.textContent, /https:\/\/example\.test\/admin\/forms\//)
+    assert.match(mail.textContent, /https:\/\/example\.test\/admin\/#\/pages\/forms/)
     const row = await bindings.db.prepare('SELECT files_purged_at FROM forms_submissions WHERE id = ?').bind(id).first()
     assert.equal(row.files_purged_at, null)
 

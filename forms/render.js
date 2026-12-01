@@ -72,7 +72,7 @@ function footerOf (submission, authority) {
 // `authority.lead` ({ html, text }, built and escaped by an enricher such as
 // commerce/quote-request.js) goes first; `leadHide` drops the fields it already shows.
 export function renderOwner ({ submission, authority, links = null, panel = false, missingFiles = false }) {
-  if (panel) links = new Map(submission.files.map(file => [file.index, `https://${authority.site}/admin/forms/`]))
+  if (panel) links = new Map(submission.files.map(file => [file.index, `https://${authority.site}/admin/#/pages/forms`]))
   const hidden = new Set(authority.lead ? authority.leadHide || [] : [])
   const list = rows(submission.fields.filter(([name]) => !hidden.has(name)), submission.files, links)
   const footer = footerOf(submission, authority)

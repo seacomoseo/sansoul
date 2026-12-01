@@ -100,7 +100,7 @@ async function deliver ({ env, db, kv, providers, now, job, token, driveTimeoutM
       links = new Map(submission.files.flatMap(file => {
         const drive = stored.get(file.index)
         const link = drive?.verified_at && drive.link
-        return link || !submission.files_purged_at ? [[file.index, link || `https://${authority.site}/admin/forms/`]] : []
+        return link || !submission.files_purged_at ? [[file.index, link || `https://${authority.site}/admin/#/pages/forms`]] : []
       }))
     }
     const sendTimeout = deadline ? Math.min(SEND_TIMEOUT_MS, deadline - now() - DEADLINE_MARGIN_MS) : SEND_TIMEOUT_MS

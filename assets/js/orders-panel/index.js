@@ -1,10 +1,12 @@
 // Orders panel of the project. Runs at /admin/orders/, normally inside Sveltia
-// CMS (CMS.registerCustomPage). People are authorized with the GitHub session
+// CMS (CMS.registerCustomPage, route /admin/#/pages/orders). People are authorized with the GitHub session
 // of the CMS; the Worker checks push access to the site repository. Styles are
 // the forms panel's (same tokens and components).
-import { createQuotesTab, packagingText, totalWeight, weightText } from './quotes.js'
+import { createQuotesTab, packagingText, quoteFromHash, totalWeight, weightText } from './quotes.js'
 
 const API = '/api/commerce/admin/'
+// The panel's route inside the CMS: after signing in, Sveltia stays on it.
+const CMS_ROUTE = '/admin/#/pages/orders'
 
 function pageLang () {
   let value = document.documentElement.lang
@@ -32,6 +34,9 @@ const T = {
     manufacturing: 'En fabricación',
     shipped: 'Enviados',
     docsPending: 'Sin documentos',
+    unpaid: 'Sin pagar',
+    unpaidHint: 'Pagos que se abrieron y no se terminaron (sin pagar, fallidos o caducados). No son pedidos: no hay que hacer nada con ellos.',
+    emptyUnpaid: 'No hay pagos sin terminar.',
     colDocs: 'Documentos',
     docsSent: 'Enviados',
     docsNotSent: 'Pendientes',
@@ -110,6 +115,9 @@ const T = {
     manufacturing: 'In production',
     shipped: 'Shipped',
     docsPending: 'Documents to send',
+    unpaid: 'Unpaid',
+    unpaidHint: 'Checkouts that were opened and never finished (unpaid, failed or expired). They are not orders: nothing to do with them.',
+    emptyUnpaid: 'No unfinished checkouts.',
     colDocs: 'Documents',
     docsSent: 'Sent',
     docsNotSent: 'Pending',
@@ -174,8 +182,17 @@ const T = {
 }[lang]
 
 const app = document.getElementById('app')
-// Quote request notices link to /admin/orders/#quote=<submission id>.
-let wantedQuote = (location.hash.match(/^#quote=([\w-]{1,80})$/) || [])[1] || null
+// Quote request notices link to /admin/#/pages/orders?quote=<submission id> (14.36):
+// inside the CMS the id is in the parent's route (same origin); the panel opened on
+// its own still reads /admin/orders/#quote=<id>.
+function wantedFromLocation () {
+  let parentHash = ''
+  try {
+    if (window.parent !== window && window.parent.location.origin === location.origin) parentHash = window.parent.location.hash
+  } catch {}
+  return quoteFromHash(location.hash) || quoteFromHash(parentHash)
+}
+let wantedQuote = wantedFromLocation()
 // `refunding`: id of the order whose refund waits for the Stripe webhook (form hidden meanwhile).
 // `loading`: a list is being read; `pending`: actions waiting for the Worker.
 const state = { tab: wantedQuote ? 'quotes' : 'orders', filter: 'all', documents: false, orders: [], next: null, detail: null, contacts: null, packaging: {}, message: '', notice: '', loading: false, pending: 0, refunding: null }
@@ -232,10 +249,12 @@ function githubToken () {
 }
 
 class ApiError extends Error {
-  constructor (status, code) {
+  // `fields`: form fields the Worker rejected (proformas, 14.36).
+  constructor (status, code, fields = []) {
     super(code)
     this.status = status
     this.code = code
+    this.fields = fields
   }
 }
 
@@ -247,7 +266,7 @@ async function api (path, { method = 'GET', raw = false, body } = {}) {
   if (raw && response.ok) return response
   const type = response.headers.get('content-type') || ''
   const data = type.startsWith('application/json') ? await response.json().catch(() => ({})) : {}
-  if (!response.ok) throw new ApiError(response.status, data.error || (type.startsWith('application/json') ? 'error' : 'not_enabled'))
+  if (!response.ok) throw new ApiError(response.status, data.error || (type.startsWith('application/json') ? 'error' : 'not_enabled'), Array.isArray(data.fields) ? data.fields : [])
   return data
 }
 
@@ -275,8 +294,8 @@ function saveBlob (blob, name) {
 
 function fail (error) {
   const screen = (text, action) => app.replaceChildren(h('div', { class: 'empty-state' }, h('p', {}, text), action || null))
-  if (error.code === 'signin') return screen(T.signin, h('a', { class: 'button primary', href: '/admin/', target: '_top' }, T.openCms))
-  if (error.status === 401) return screen(T.denied, h('a', { class: 'button', href: '/admin/', target: '_top' }, T.openCms))
+  if (error.code === 'signin') return screen(T.signin, h('a', { class: 'button primary', href: CMS_ROUTE, target: '_top' }, T.openCms))
+  if (error.status === 401) return screen(T.denied, h('a', { class: 'button', href: CMS_ROUTE, target: '_top' }, T.openCms))
   if (error.code === 'not_enabled' || error.code === 'admin_panel_disabled') return screen(T.notEnabled)
   if (!state.orders.length && state.contacts === null) return screen(T.unavailable)
   state.message = `${T.error} (${error.code || error.status}).`
@@ -284,9 +303,10 @@ function fail (error) {
 }
 
 async function loadOrders (more = false) {
-  const query = new URLSearchParams({ limit: '50' })
+  // Orders are the paid ones (14.36); checkouts nobody finished have their own filter.
+  const query = new URLSearchParams({ limit: '50', scope: state.filter === 'unpaid' ? 'unpaid' : 'paid' })
   if (state.filter === 'docs_pending') query.set('documents', 'pending')
-  else if (state.filter !== 'all') query.set('fulfillment_status', state.filter)
+  else if (!['all', 'unpaid'].includes(state.filter)) query.set('fulfillment_status', state.filter)
   if (more && state.next) query.set('cursor', state.next)
   const page = await api(`orders?${query}`)
   state.orders = more ? [...state.orders, ...page.orders] : page.orders
@@ -500,19 +520,20 @@ function tabList (items, current, choose, { id = '', label } = {}) {
 }
 
 function ordersView () {
-  const filters = [['all', T.all], ['ready', T.ready], ['manufacturing', T.manufacturing], ['shipped', T.shipped], ...(state.documents ? [['docs_pending', T.docsPending]] : [])]
+  const filters = [['all', T.all], ['ready', T.ready], ['manufacturing', T.manufacturing], ['shipped', T.shipped], ...(state.documents ? [['docs_pending', T.docsPending]] : []), ['unpaid', T.unpaid]]
   const table = h('table', { class: 'data-table' },
     h('thead', {}, h('tr', {}, [T.colDate, T.colBuyer, T.colTotal, T.colPayment, T.colStatus, ...(state.documents ? [T.colDocs] : [])].map(label => h('th', { scope: 'col' }, label)))),
     h('tbody', {}, state.orders.map(order => h('tr', { tabindex: '0', 'data-row': order.id, 'aria-current': String(state.detail?.id === order.id), onclick: () => openOrder(order), onkeydown: rowKeys(() => openOrder(order)) },
       h('td', { class: 'nowrap' }, date(order.created_at)), h('td', {}, order.delivery?.buyer?.name || ''), h('td', { class: 'nowrap' }, money(order.amount_total_minor, order.currency)),
       h('td', {}, T.payment[order.payment_status] || order.payment_status), h('td', {}, T.status[order.fulfillment_status] || order.fulfillment_status),
       state.documents ? h('td', {}, order.documents_sent_at ? `✓ ${T.docsSent}` : ['paid', 'partially_refunded'].includes(order.payment_status) && order.fulfillment_status !== 'cancelled' ? T.docsNotSent : '') : null))))
-  const content = state.loading && !state.orders.length ? spinner() : state.orders.length ? table : h('p', { class: 'pad muted' }, T.empty)
+  const content = state.loading && !state.orders.length ? spinner() : state.orders.length ? table : h('p', { class: 'pad muted' }, state.filter === 'unpaid' ? T.emptyUnpaid : T.empty)
   return [
     h('div', { class: 'toolbar orders-toolbar' }, tabList(filters, state.filter, key => { state.filter = key; state.detail = null; load() }, { id: 'filter', label: T.colStatus }),
-      h('button', { class: 'button', type: 'button', onclick: () => act(async () => saveBlob(await (await api('export.csv?limit=100', { raw: true })).blob(), 'orders.csv')) }, T.csv)),
+      h('button', { class: 'button', type: 'button', onclick: () => act(async () => saveBlob(await (await api('export.csv?limit=100&scope=paid', { raw: true })).blob(), 'orders.csv')) }, T.csv)),
     h('div', { class: `layout orders-layout${state.detail ? ' has-detail' : ''}` },
       h('section', { class: 'table-pane', 'aria-label': T.orders, 'aria-busy': String(state.loading) },
+        state.filter === 'unpaid' ? h('p', { class: 'pad muted small' }, T.unpaidHint) : null,
         h('div', { class: 'table-scroll' }, content, state.next ? h('div', { class: 'list-footer' }, h('button', { class: 'button', type: 'button', onclick: () => act(async () => loadOrders(true)) }, T.more)) : null)),
       state.detail ? detailPane(state.detail) : null)
   ]
