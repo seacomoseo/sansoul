@@ -401,3 +401,23 @@ svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
   .route-row { grid-template-columns: minmax(0, 1fr); }
   .route-effective { grid-column: 1; }
 }
+
+/* Orders panel (14.34). The list takes the whole width; a selected order or
+   pro forma opens beside it, only as wide as its content needs. */
+.orders-layout { grid-template-columns: minmax(0, 1fr); --detail-max: min(640px, 50%); }
+.orders-layout.has-detail { grid-template-columns: minmax(0, 1fr) fit-content(var(--detail-max)); }
+.orders-layout.wide-detail { --detail-max: min(980px, 66%); }
+.orders-layout .detail-pane { min-width: 360px; }
+.orders-layout .detail-head h2 { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+/* Waiting for the Worker: «Refresh» shows the spinner and the open pane dims. */
+.refresh .busy-indicator { display: none; width: 18px; height: 18px; border-width: 2px; }
+#app[aria-busy="true"] .refresh .ms { display: none; }
+#app[aria-busy="true"] .refresh .busy-indicator { display: block; }
+.detail-pane[aria-busy="true"] > * { opacity: 0.6; transition: opacity 0.2s 180ms; }
+.table-scroll[aria-busy="true"] .data-table tbody { opacity: 0.55; transition: opacity 0.2s 180ms; }
+@media (max-width: 899px) {
+  .orders-layout.has-detail { grid-template-columns: minmax(0, 1fr); }
+  .orders-layout .detail-pane { min-width: 0; }
+  .orders-toolbar .tabs { min-width: 0; max-width: 100%; overflow-x: auto; }
+  .orders-toolbar .tab { flex: none; white-space: nowrap; }
+}

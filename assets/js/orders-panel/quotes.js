@@ -304,8 +304,10 @@ function previewTotals (input, setup) {
   return { subtotal, discount, shipping: input.shipping_minor || 0, tax: taxTotal - d.tax + s.tax, total: total - d.total + s.total, mode: tax.mode }
 }
 
-export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubToken, render, fail }) {
+export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubToken, render, fail, busyWhile, spinner, rowKeys, detailHead, focusDetail }) {
   const T = TEXT[lang] || TEXT.en
+  // `editing.node`: the editor stays built across renders (typed values survive a
+  // failed save); it is rebuilt after a successful action or when opening another.
   const tab = { data: null, forms: null, editing: null, message: '', error: '' }
 
   async function quoteForms () {
@@ -383,6 +385,7 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
     tab.message = ''
     tab.error = ''
     render()
+    focusDetail()
   }
 
   function errorText (error) {
@@ -392,8 +395,10 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
   async function run (action) {
     tab.message = ''
     tab.error = ''
+    tab.editing?.showAlerts?.()
     try {
-      await action()
+      await busyWhile(action)
+      if (tab.editing) tab.editing.node = null
     } catch (error) {
       if (error.status === 401 || error.code === 'signin') return fail(error)
       tab.error = errorText(error)
@@ -406,7 +411,7 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
     return quote.status
   }
 
-  function listView () {
+  function listView (loading) {
     const data = tab.data
     const quoted = new Set(data.quotes.map(quote => quote.submission_id).filter(Boolean))
     const pending = data.requests.filter(request => !quoted.has(request.id))
@@ -415,9 +420,10 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
         h('thead', {}, h('tr', {}, [T.colDate, T.colCustomer, ''].map(label => h('th', {}, label)))),
         h('tbody', {}, pending.map(request => {
           const info = requestInfo(request)
-          return h('tr', { tabindex: '0', onclick: () => open(draftFromRequest(request), null, request) },
+          const openRequest = () => open(draftFromRequest(request), null, request)
+          return h('tr', { tabindex: '0', 'data-row': `request:${request.id}`, 'aria-current': String(tab.editing?.request?.id === request.id), onclick: openRequest, onkeydown: rowKeys(openRequest) },
             h('td', { class: 'nowrap' }, date(Math.floor(request.created_at / 1000))), h('td', {}, [info.name, info.email].filter(Boolean).join(' · ')),
-            h('td', {}, h('button', { class: 'button primary', type: 'button' }, T.prepare)))
+            h('td', {}, h('button', { class: 'button primary', type: 'button', tabindex: '-1' }, T.prepare)))
         }))))
       : h('p', { class: 'pad muted' }, T.noRequests)
     const quotesTable = data.quotes.length
@@ -425,13 +431,14 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
         h('thead', {}, h('tr', {}, [T.colReference, T.colCustomer, T.colTotal, T.colStatus, T.colDate].map(label => h('th', {}, label)))),
         h('tbody', {}, data.quotes.map(quote => {
           const status = statusOf(quote)
-          return h('tr', { tabindex: '0', 'aria-current': tab.editing?.quote?.id === quote.id ? 'true' : null, onclick: () => open(draftFromQuote(quote), quote) },
+          const openQuote = () => open(draftFromQuote(quote), quote)
+          return h('tr', { tabindex: '0', 'data-row': `quote:${quote.id}`, 'aria-current': String(tab.editing?.quote?.id === quote.id), onclick: openQuote, onkeydown: rowKeys(openQuote) },
             h('td', { class: 'nowrap' }, quote.reference), h('td', {}, quote.data.customer.name), h('td', { class: 'nowrap' }, money(quote.total_minor, quote.currency)),
             h('td', {}, h('span', { class: `chip${status === 'paid' ? ' chip-sent' : status === 'expired' ? ' chip-held' : status === 'cancelled' ? ' chip-discarded' : ''}` }, `${T.status[status]}${quote.payment_method ? ` · ${T.method[quote.payment_method]}` : ''}`)),
             h('td', { class: 'nowrap' }, date(quote.sent_at || quote.created_at)))
         }))))
       : h('p', { class: 'pad muted' }, T.noQuotes)
-    return h('div', { class: 'table-pane' },
+    return h('section', { class: 'table-pane', 'aria-busy': String(loading) },
       h('div', { class: 'table-bar' }, h('strong', {}, T.requests), h('span', { class: 'spacer' }),
         h('button', { class: 'button', type: 'button', onclick: () => open({ ...draftFromRequest({ id: null, fields: [] }), submission_id: null }) }, T.blank)),
       requestsTable,
@@ -440,6 +447,10 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
   }
 
   function editorView () {
+    if (tab.editing.node) {
+      tab.editing.showAlerts()
+      return tab.editing.node
+    }
     const { draft, quote, request } = tab.editing
     const setup = tab.data.setup
     const unit = setup.minor_unit
@@ -572,14 +583,14 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
     }
 
     const status = quote ? statusOf(quote) : null
+    const alerts = h('div', { role: 'status' })
+    tab.editing.showAlerts = () => alerts.replaceChildren(...[tab.message ? h('div', { class: 'alert alert-warning' }, tab.message) : null, tab.error ? h('div', { class: 'alert alert-error' }, tab.error) : null].filter(Boolean))
+    tab.editing.showAlerts()
     const requestFields = request?.fields?.length ? request.fields : null
     form.append(...[
-      h('div', { class: 'detail-head' },
-        h('button', { class: 'button back', type: 'button', onclick: () => { tab.editing = null; render() } }, '←'),
-        h('h2', {}, quote ? `${quote.reference} · ${T.status[status]}` : T.newQuote)),
+      detailHead(quote ? `${quote.reference} · ${T.status[status]}` : T.newQuote),
       quote?.sent_at ? h('p', { class: 'muted small' }, `${T.sentAt}: ${date(quote.sent_at)}${quote.valid_until ? ` · ${T.validUntil}: ${date(quote.valid_until)}` : ''}${quote.order_payment_status ? ` · ${T.linkedOrder(quote.order_payment_status)}` : ''}`) : null,
-      tab.message ? h('div', { class: 'alert alert-warning' }, tab.message) : null,
-      tab.error ? h('div', { class: 'alert alert-error' }, tab.error) : null,
+      alerts,
       locked ? h('div', { class: 'alert alert-warning' }, T.locked) : null,
       !locked && !setup.card && !setup.transfer ? h('div', { class: 'alert alert-warning' }, T.noPayment) : !locked && !setup.card ? h('p', { class: 'muted small' }, T.cardOff) : null,
       requestFields ? [h('h3', {}, T.request), h('dl', { class: 'fields' }, requestFields.flatMap(([key, value]) => [h('dt', {}, key), h('dd', {}, String(value ?? ''))]))] : null,
@@ -603,14 +614,24 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
       totalsNode,
       h('div', { class: 'actions' }, actions)].flat().filter(Boolean))
     update()
-    return h('section', { class: 'detail-pane' }, form)
+    tab.editing.node = h('section', { class: 'detail-pane', 'aria-label': quote ? quote.reference : T.newQuote }, form)
+    return tab.editing.node
   }
 
   return {
     load,
-    view () {
-      if (!tab.data) return [h('p', { class: 'pad muted' }, '…')]
-      return [h('div', { class: `layout${tab.editing ? ' has-detail' : ''}` }, listView(), tab.editing ? editorView() : h('div', { class: 'detail-pane empty muted' }, T.prepare))]
+    view ({ loading = false } = {}) {
+      if (!tab.data) return loading ? [spinner()] : []
+      return [h('div', { class: `layout orders-layout${tab.editing ? ' has-detail wide-detail' : ''}` }, listView(loading), tab.editing ? editorView() : null)]
+    },
+    isOpen: () => Boolean(tab.editing),
+    // Closes the editor; returns the data-row of its list row, to focus it back.
+    close () {
+      const editing = tab.editing
+      tab.editing = null
+      tab.message = ''
+      tab.error = ''
+      return editing?.quote ? `quote:${editing.quote.id}` : editing?.request ? `request:${editing.request.id}` : null
     },
     reset () {
       tab.editing = null

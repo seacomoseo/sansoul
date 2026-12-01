@@ -42,6 +42,21 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.34.0 — 2026-12-01 — Pedidos: detalle a un lado y cargas visibles
+
+**Impacto:** solo el panel «Pedidos» del CMS (`/admin/orders/`), sin cambios de datos ni de configuración. La lista
+(pedidos, presupuestos, contactos) ocupa todo el ancho; el detalle de un pedido o el editor de una proforma se abre a un
+lado solo al elegirlo, con el ancho que pide su contenido (en móvil, a pantalla completa con «Volver»), y se cierra con
+la ✕ o con Esc, devolviendo el foco a su fila. Cada carga muestra el spinner de Formularios (la lista se atenúa) y las
+acciones que esperan al Worker (guardar, enviar, fabricar, enviar el pedido, reembolsar, descargas) giran el botón
+«Actualizar» y bloquean el panel hasta terminar. La pestaña y el filtro activos se marcan; las filas se abren con Intro.
+Si guardar una proforma falla, lo escrito se conserva.
+
+**Acciones obligatorias:** ninguna.
+
+**Validación:** en `/admin/orders/`, sin selección la lista llena la pantalla; al elegir un pedido aparece a la derecha y
+Esc lo cierra; al cambiar de pestaña o filtro se ve el spinner.
+
 ## 14.33.0 — 2026-12-01 — Código del producto, teléfono obligatorio y enlace a Pedidos
 
 **Impacto:** tres opciones nuevas del comercio, todas opcionales. (1) Campo `commerce_code` en cada producto (CMS:

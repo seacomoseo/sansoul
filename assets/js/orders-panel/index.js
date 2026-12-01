@@ -23,7 +23,8 @@ const T = {
     quotesDisabled: 'Esta tienda no tiene activadas las proformas (hace falta cart_quote e invoice en data/commerce.yml).',
     refresh: 'Actualizar',
     more: 'Cargar más',
-    select: 'Elige un pedido para ver el detalle.',
+    close: 'Cerrar',
+    loading: 'Cargando…',
     empty: 'No hay pedidos.',
     emptyContacts: 'Todavía no hay contactos con permiso.',
     all: 'Todos',
@@ -100,7 +101,8 @@ const T = {
     quotesDisabled: 'This shop does not have pro formas enabled (it needs cart_quote and invoice in data/commerce.yml).',
     refresh: 'Refresh',
     more: 'Load more',
-    select: 'Pick an order to see its details.',
+    close: 'Close',
+    loading: 'Loading…',
     empty: 'No orders.',
     emptyContacts: 'No contacts with consent yet.',
     all: 'All',
@@ -175,7 +177,9 @@ const app = document.getElementById('app')
 // Quote request notices link to /admin/orders/#quote=<submission id>.
 let wantedQuote = (location.hash.match(/^#quote=([\w-]{1,80})$/) || [])[1] || null
 // `refunding`: id of the order whose refund waits for the Stripe webhook (form hidden meanwhile).
-const state = { tab: wantedQuote ? 'quotes' : 'orders', filter: 'all', documents: false, orders: [], next: null, detail: null, contacts: null, packaging: {}, message: '', notice: '', busy: false, refunding: null }
+// `loading`: a list is being read; `pending`: actions waiting for the Worker.
+const state = { tab: wantedQuote ? 'quotes' : 'orders', filter: 'all', documents: false, orders: [], next: null, detail: null, contacts: null, packaging: {}, message: '', notice: '', loading: false, pending: 0, refunding: null }
+let loadSeq = 0
 
 function h (tag, attrs = {}, ...children) {
   const node = document.createElement(tag)
@@ -291,27 +295,64 @@ async function loadOrders (more = false) {
   state.packaging = page.packaging || {}
 }
 
-const quotes = createQuotesTab({ h, api, lang, money, date, saveBlob, githubToken, render: () => render(), fail: error => fail(error) })
+const spinner = () => h('div', { class: 'loader delayed', role: 'status' }, h('span', { class: 'spinner', 'aria-hidden': 'true' }), h('span', { class: 'sr-only' }, T.loading))
+const busyNow = () => state.loading || state.pending > 0
+
+// Runs an action that waits for the Worker without rebuilding the page (typed
+// values stay): the open pane dims, its controls are disabled and the toolbar
+// shows the spinner until the action ends.
+async function busyWhile (action) {
+  state.pending++
+  app.setAttribute('aria-busy', 'true')
+  const pane = app.querySelector('.detail-pane')
+  pane?.setAttribute('aria-busy', 'true')
+  const controls = [...app.querySelectorAll('button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled)')]
+  for (const control of controls) control.disabled = true
+  try {
+    return await action()
+  } finally {
+    state.pending--
+    for (const control of controls) control.disabled = false
+    pane?.removeAttribute('aria-busy')
+    app.setAttribute('aria-busy', String(busyNow()))
+  }
+}
+
+// Enter or Space on a focused row opens it, like a click.
+const rowKeys = open => event => {
+  if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return
+  event.preventDefault()
+  open()
+}
+
+const quotes = createQuotesTab({ h, api, lang, money, date, saveBlob, githubToken, render: () => render(), fail: error => fail(error), busyWhile, spinner, rowKeys, detailHead, focusDetail: () => focusDetail() })
 
 async function load () {
-  state.busy = true
+  const seq = ++loadSeq
+  state.loading = true
   state.message = ''
   state.notice = ''
+  render()
   try {
     if (state.tab === 'orders') await loadOrders()
     else if (state.tab === 'quotes') {
       await quotes.load(wantedQuote)
+      if (seq === loadSeq && wantedQuote) setTimeout(focusDetail)
       wantedQuote = null
     } else state.contacts = (await api('contacts')).contacts
   } catch (error) {
-    state.busy = false
+    if (seq !== loadSeq) return
+    state.loading = false
     if (state.tab === 'quotes' && error.status !== 401 && error.code !== 'signin') {
       state.message = ['quotes_disabled', 'invoice_not_configured'].includes(error.code) ? T.quotesDisabled : `${T.error} (${error.code || error.status}).`
       return render()
     }
     return fail(error)
   }
-  state.busy = false
+  if (seq !== loadSeq) return
+  state.loading = false
+  // A refresh shows the open order as it is now.
+  if (state.detail) state.detail = state.orders.find(order => order.id === state.detail.id) || null
   render()
 }
 
@@ -319,12 +360,37 @@ async function act (action) {
   state.message = ''
   state.notice = ''
   try {
-    await action()
+    await busyWhile(action)
   } catch (error) {
     if (error.status === 401 || error.code === 'signin') return fail(error)
     state.message = `${T.error} (${error.code || error.status}).`
   }
   render()
+}
+
+function focusDetail () {
+  app.querySelector('.detail-pane h2')?.focus({ preventScroll: true })
+}
+
+function openOrder (order) {
+  state.detail = order
+  render()
+  focusDetail()
+}
+
+function closeDetail () {
+  const id = state.tab === 'orders' ? state.detail?.id : quotes.close()
+  state.detail = null
+  render()
+  if (id) app.querySelector(`[data-row="${CSS.escape(id)}"]`)?.focus({ preventScroll: true })
+}
+
+// Close button (desktop) and back button (mobile) of a detail pane.
+function detailHead (title) {
+  return h('div', { class: 'detail-head' },
+    h('button', { class: 'button icon-button back', type: 'button', title: T.back, 'aria-label': T.back, onclick: closeDetail }, h('span', { class: 'ms', 'aria-hidden': 'true' }, 'arrow_back')),
+    h('h2', { tabindex: '-1' }, title),
+    h('button', { class: 'button icon-button close', type: 'button', title: T.close, 'aria-label': T.close, onclick: closeDetail }, h('span', { class: 'ms', 'aria-hidden': 'true' }, 'close')))
 }
 
 function detailPane (order) {
@@ -387,8 +453,8 @@ function detailPane (order) {
       state.notice = (confirmed ? T.refundDone : T.refundSent).replace('{amount}', money(amount, order.currency))
     })
   }
-  return h('section', { class: 'detail-pane' },
-    h('div', { class: 'detail-head' }, h('button', { class: 'button back', type: 'button', onclick: () => { state.detail = null; render() } }, T.back), h('h2', {}, `${buyer.name || ship.recipient || order.id.slice(0, 8)} · ${money(order.amount_total_minor, order.currency)}`)),
+  return h('section', { class: 'detail-pane', 'aria-label': order.id },
+    detailHead(`${buyer.name || ship.recipient || order.id.slice(0, 8)} · ${money(order.amount_total_minor, order.currency)}`),
     h('p', { class: 'muted small' }, `${date(order.created_at)} · ${T.payment[order.payment_status] || order.payment_status} · ${T.status[order.fulfillment_status] || order.fulfillment_status}${state.documents && order.documents_sent_at ? ` · ${T.docsSentOn} ${date(order.documents_sent_at)}` : ''}`),
     order.refund_amount_minor ? h('p', { class: 'muted small' }, `${T.refunded}: ${money(order.refund_amount_minor, order.currency)}`) : null,
     state.refunding === order.id ? h('p', { class: 'muted small', role: 'status' }, T.refundWaiting) : null,
@@ -412,20 +478,43 @@ function detailPane (order) {
     canRefund ? [h('h3', {}, T.refundTitle), h('div', { class: 'actions' }, refundAmount, refundReason, h('button', { class: 'button danger', type: 'button', onclick: refund }, T.refund))] : null)
 }
 
+// Tabs as in the forms panel: arrows, Home and End move between them.
+function tabList (items, current, choose, { id = '', label } = {}) {
+  return h('div', { class: 'tabs', role: 'tablist', 'aria-label': label },
+    items.map(([key, text], index) => h('button', {
+      class: 'tab',
+      type: 'button',
+      role: 'tab',
+      id: id ? `${id}-${key}` : null,
+      'aria-selected': String(current === key),
+      tabindex: current === key ? '0' : '-1',
+      onclick: () => { if (current !== key) choose(key) },
+      onkeydown: event => {
+        const next = { Home: 0, End: items.length - 1, ArrowRight: (index + 1) % items.length, ArrowLeft: (index + items.length - 1) % items.length }[event.key]
+        if (next === undefined) return
+        event.preventDefault()
+        choose(items[next][0])
+        app.querySelector(`#${id}-${items[next][0]}`)?.focus()
+      }
+    }, text)))
+}
+
 function ordersView () {
   const filters = [['all', T.all], ['ready', T.ready], ['manufacturing', T.manufacturing], ['shipped', T.shipped], ...(state.documents ? [['docs_pending', T.docsPending]] : [])]
-  const table = h('div', { class: 'table-scroll' }, h('table', { class: 'data-table' },
-    h('thead', {}, h('tr', {}, [T.colDate, T.colBuyer, T.colTotal, T.colPayment, T.colStatus, ...(state.documents ? [T.colDocs] : [])].map(label => h('th', {}, label)))),
-    h('tbody', {}, state.orders.map(order => h('tr', { tabindex: '0', onclick: () => { state.detail = order; render() } },
-      h('td', {}, date(order.created_at)), h('td', {}, order.delivery?.buyer?.name || ''), h('td', {}, money(order.amount_total_minor, order.currency)),
+  const table = h('table', { class: 'data-table' },
+    h('thead', {}, h('tr', {}, [T.colDate, T.colBuyer, T.colTotal, T.colPayment, T.colStatus, ...(state.documents ? [T.colDocs] : [])].map(label => h('th', { scope: 'col' }, label)))),
+    h('tbody', {}, state.orders.map(order => h('tr', { tabindex: '0', 'data-row': order.id, 'aria-current': String(state.detail?.id === order.id), onclick: () => openOrder(order), onkeydown: rowKeys(() => openOrder(order)) },
+      h('td', { class: 'nowrap' }, date(order.created_at)), h('td', {}, order.delivery?.buyer?.name || ''), h('td', { class: 'nowrap' }, money(order.amount_total_minor, order.currency)),
       h('td', {}, T.payment[order.payment_status] || order.payment_status), h('td', {}, T.status[order.fulfillment_status] || order.fulfillment_status),
-      state.documents ? h('td', {}, order.documents_sent_at ? `✓ ${T.docsSent}` : ['paid', 'partially_refunded'].includes(order.payment_status) && order.fulfillment_status !== 'cancelled' ? T.docsNotSent : '') : null)))))
+      state.documents ? h('td', {}, order.documents_sent_at ? `✓ ${T.docsSent}` : ['paid', 'partially_refunded'].includes(order.payment_status) && order.fulfillment_status !== 'cancelled' ? T.docsNotSent : '') : null))))
+  const content = state.loading && !state.orders.length ? spinner() : state.orders.length ? table : h('p', { class: 'pad muted' }, T.empty)
   return [
-    h('div', { class: 'toolbar' }, h('div', { class: 'tabs' }, filters.map(([key, label]) => h('button', { class: `tab${state.filter === key ? ' active' : ''}`, type: 'button', onclick: () => { state.filter = key; state.detail = null; load() } }, label))),
+    h('div', { class: 'toolbar orders-toolbar' }, tabList(filters, state.filter, key => { state.filter = key; state.detail = null; load() }, { id: 'filter', label: T.colStatus }),
       h('button', { class: 'button', type: 'button', onclick: () => act(async () => saveBlob(await (await api('export.csv?limit=100', { raw: true })).blob(), 'orders.csv')) }, T.csv)),
-    h('div', { class: 'layout' },
-      h('div', { class: 'table-pane' }, state.orders.length ? table : h('p', { class: 'pad muted' }, T.empty), state.next ? h('div', { class: 'list-footer' }, h('button', { class: 'button', type: 'button', onclick: () => act(async () => loadOrders(true)) }, T.more)) : null),
-      state.detail ? detailPane(state.detail) : h('div', { class: 'detail-pane muted' }, T.select))
+    h('div', { class: `layout orders-layout${state.detail ? ' has-detail' : ''}` },
+      h('section', { class: 'table-pane', 'aria-label': T.orders, 'aria-busy': String(state.loading) },
+        h('div', { class: 'table-scroll' }, content, state.next ? h('div', { class: 'list-footer' }, h('button', { class: 'button', type: 'button', onclick: () => act(async () => loadOrders(true)) }, T.more)) : null)),
+      state.detail ? detailPane(state.detail) : null)
   ]
 }
 
@@ -433,21 +522,25 @@ function contactsView () {
   const list = state.contacts || []
   return [
     h('div', { class: 'toolbar' }, h('span', {}), h('button', { class: 'button', type: 'button', onclick: () => act(async () => saveBlob(await (await api('contacts.csv', { raw: true })).blob(), 'contacts.csv')) }, T.csvConsented)),
-    list.length
-      ? h('div', { class: 'table-scroll' }, h('table', { class: 'data-table' },
-        h('thead', {}, h('tr', {}, [T.colEmail, T.colBuyer, T.colLanguage, T.colConsent, T.colVersion, ''].map(label => h('th', {}, label)))),
-        h('tbody', {}, list.map(contact => h('tr', {}, h('td', {}, contact.email), h('td', {}, contact.name || ''), h('td', {}, contact.locale || ''), h('td', {}, date(contact.consent_at)), h('td', {}, contact.consent_version || ''),
-          h('td', {}, contact.unsubscribed_at ? T.unsubscribed : h('button', { class: 'button', type: 'button', onclick: () => { if (confirm(T.unsubscribeConfirm)) act(async () => { await api('contacts/unsubscribe', { method: 'POST', body: { email: contact.email } }); state.contacts = (await api('contacts')).contacts }) } }, T.unsubscribe)))))))
-      : h('p', { class: 'pad muted' }, T.emptyContacts)
+    state.loading && state.contacts === null
+      ? spinner()
+      : list.length
+        ? h('div', { class: 'table-scroll', 'aria-busy': String(state.loading) }, h('table', { class: 'data-table' },
+          h('thead', {}, h('tr', {}, [T.colEmail, T.colBuyer, T.colLanguage, T.colConsent, T.colVersion, ''].map(label => h('th', { scope: 'col' }, label)))),
+          h('tbody', {}, list.map(contact => h('tr', {}, h('td', {}, contact.email), h('td', {}, contact.name || ''), h('td', {}, contact.locale || ''), h('td', { class: 'nowrap' }, date(contact.consent_at)), h('td', {}, contact.consent_version || ''),
+            h('td', {}, contact.unsubscribed_at ? T.unsubscribed : h('button', { class: 'button', type: 'button', onclick: () => { if (confirm(T.unsubscribeConfirm)) act(async () => { await api('contacts/unsubscribe', { method: 'POST', body: { email: contact.email } }); state.contacts = (await api('contacts')).contacts }) } }, T.unsubscribe)))))))
+        : h('p', { class: 'pad muted' }, T.emptyContacts)
   ]
 }
 
 function render () {
-  const tabs = h('div', { class: 'toolbar' }, h('h1', {}, T.title), h('div', { class: 'tabs' },
-    [['orders', T.orders], ['quotes', T.quotes], ['contacts', T.contacts]].map(([key, label]) => h('button', { class: `tab${state.tab === key ? ' active' : ''}`, type: 'button', onclick: () => { state.tab = key; state.detail = null; quotes.reset(); load() } }, label))),
-  h('button', { class: 'button icon-button', type: 'button', title: T.refresh, 'aria-label': T.refresh, onclick: load }, h('span', { class: 'ms', 'aria-hidden': 'true' }, 'refresh')))
-  app.replaceChildren(...[tabs, state.message ? h('div', { class: 'alert alert-error' }, state.message) : null, state.notice ? h('div', { class: 'alert', role: 'status' }, state.notice) : null, ...(state.tab === 'orders' ? ordersView() : state.tab === 'quotes' ? quotes.view() : contactsView())].filter(Boolean))
-  app.setAttribute('aria-busy', String(state.busy))
+  const tabs = h('div', { class: 'toolbar orders-toolbar' }, h('h1', {}, T.title),
+    tabList([['orders', T.orders], ['quotes', T.quotes], ['contacts', T.contacts]], state.tab, key => { state.tab = key; state.detail = null; quotes.reset(); load() }, { id: 'tab', label: T.title }),
+    // While anything loads, «Refresh» turns into the spinner.
+    h('button', { class: 'button icon-button refresh', type: 'button', title: T.refresh, 'aria-label': T.refresh, disabled: state.pending > 0, onclick: load }, h('span', { class: 'ms', 'aria-hidden': 'true' }, 'refresh'), h('span', { class: 'spinner busy-indicator', 'aria-hidden': 'true' })),
+    h('span', { class: 'sr-only', role: 'status' }, busyNow() ? T.loading : ''))
+  app.replaceChildren(...[tabs, state.message ? h('div', { class: 'alert alert-error' }, state.message) : null, state.notice ? h('div', { class: 'alert', role: 'status' }, state.notice) : null, ...(state.tab === 'orders' ? ordersView() : state.tab === 'quotes' ? quotes.view({ loading: state.loading }) : contactsView())].filter(Boolean))
+  app.setAttribute('aria-busy', String(busyNow()))
 }
 
 if (framedElsewhere()) {
@@ -459,4 +552,9 @@ if (framedElsewhere()) {
   window.addEventListener('storage', event => { if (event.key === 'sveltia-cms.user') load() })
   window.addEventListener('focus', adoptTheme)
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', adoptTheme)
+  // Esc closes the open detail, unless it is typing in a field or waiting for the Worker.
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || event.defaultPrevented || state.pending || event.target.closest?.('input, textarea, select')) return
+    if (state.tab === 'orders' ? state.detail : quotes.isOpen()) closeDetail()
+  })
 }
