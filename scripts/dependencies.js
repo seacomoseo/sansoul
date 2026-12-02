@@ -37,13 +37,19 @@ export function checkDependencyManager (directory = process.cwd(), options = {})
   return manager
 }
 
+// pnpm asks before it replaces node_modules and aborts without a terminal
+// (ERR_PNPM_ABORTED_REMOVE_MODULES_DIR_NO_TTY). Without one, run it as CI does.
+export function nonInteractiveEnv (env = process.env, interactive = Boolean(process.stdin.isTTY)) {
+  return interactive || env.CI ? env : { ...env, CI: 'true' }
+}
+
 export function installDependencies ({ directory = process.cwd(), updateLockfile = false, allowMissingLock = updateLockfile } = {}) {
   const manager = checkDependencyManager(directory, { allowMissingLock })
   if (manager.name === 'pnpm' && !manager.hasLock && !updateLockfile) throw new Error('Missing pnpm-lock.yaml. Refusing a non-reproducible pnpm build.')
   const args = manager.name === 'pnpm'
     ? ['install', updateLockfile ? '--no-frozen-lockfile' : '--frozen-lockfile', '--config.enable-global-virtual-store=false']
     : manager.hasLock && !updateLockfile ? ['ci'] : ['install']
-  const result = spawnSync(manager.name, args, { cwd: directory, stdio: 'inherit' })
+  const result = spawnSync(manager.name, args, { cwd: directory, stdio: 'inherit', env: nonInteractiveEnv() })
   if (result.error || result.status !== 0) throw new Error(`${manager.name} ${args.join(' ')} failed${result.error ? `: ${result.error.message}` : ` (exit ${result.status ?? result.signal})`}.`)
 }
 

@@ -621,15 +621,16 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
         }))))
       : h('p', { class: 'pad muted' }, T.noRequests)
     const quotesTable = data.quotes.length
-      ? h('div', { class: 'table-scroll' }, h('table', { class: 'data-table' },
-        h('thead', {}, h('tr', {}, [T.colReference, T.colCustomer, T.colTotal, T.colStatus, T.colDate].map(label => h('th', {}, label)))),
+      ? h('div', { class: 'table-scroll' }, h('table', { class: 'data-table quotes-table' },
+        h('thead', {}, h('tr', {}, [T.colReference, T.colCustomer, T.colTotal, T.colStatus, T.colDate].map((label, index) => h('th', { class: index === 4 ? 'col-date' : null }, label)))),
         h('tbody', {}, data.quotes.map(quote => {
           const status = statusOf(quote)
           const openQuote = () => open(draftFromQuote(quote), quote)
           return h('tr', { tabindex: '0', 'data-row': `quote:${quote.id}`, 'aria-current': String(tab.editing?.quote?.id === quote.id), onclick: openQuote, onkeydown: rowKeys(openQuote) },
-            h('td', { class: 'nowrap' }, quote.reference), h('td', {}, quote.data.customer.name || h('span', { class: 'muted' }, T.noName)), h('td', { class: 'nowrap' }, money(quote.total_minor, quote.currency)),
+            // With the editor open the date column hides and the date goes under the number.
+            h('td', { class: 'nowrap' }, quote.reference, h('span', { class: 'ref-date muted' }, date(quote.sent_at || quote.created_at))), h('td', {}, quote.data.customer.name || h('span', { class: 'muted' }, T.noName)), h('td', { class: 'nowrap' }, money(quote.total_minor, quote.currency)),
             h('td', {}, h('span', { class: `chip${status === 'paid' ? ' chip-sent' : status === 'expired' ? ' chip-held' : status === 'cancelled' ? ' chip-discarded' : ''}` }, `${T.status[status]}${quote.payment_method ? ` · ${T.method[quote.payment_method]}` : ''}`)),
-            h('td', { class: 'nowrap' }, date(quote.sent_at || quote.created_at)))
+            h('td', { class: 'nowrap col-date' }, date(quote.sent_at || quote.created_at)))
         }))))
       : h('p', { class: 'pad muted' }, T.noQuotes)
     return h('section', { class: 'table-pane', 'aria-busy': String(loading) },

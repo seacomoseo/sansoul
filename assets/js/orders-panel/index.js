@@ -37,13 +37,13 @@ const T = {
     unpaid: 'Sin pagar',
     unpaidHint: 'Pagos que se abrieron y no se terminaron (sin pagar, fallidos o caducados). No son pedidos: no hay que hacer nada con ellos.',
     emptyUnpaid: 'No hay pagos sin terminar.',
-    unpaidRecoveryHint: 'Si el comprador marcó «avísame si no termino la compra», verás su correo y si se le envió el aviso (uno solo, con el enlace para terminar la compra). Sin la casilla no guardamos ningún dato suyo.',
+    unpaidRecoveryHint: 'Si el comprador dejó su correo en el carrito para el aviso de compra a medias, verás ese correo y si se le envió el aviso (uno solo, con el enlace para terminar la compra). Si no lo dejó, no guardamos ningún dato suyo.',
     colRecovery: 'Aviso',
     recoveryTitle: 'Aviso de compra a medias',
     recoveryEmail: 'Correo',
     recoveryConsent: 'Permiso',
     recoveryStatusLabel: 'Aviso',
-    recoveryNone: 'Sin permiso',
+    recoveryNone: 'No dejó su correo',
     recoveryErased: 'Correo borrado (plazo de conservación)',
     recoveryStatus: { waiting: 'Con permiso, sin enviar', queued: 'Programado', sent: 'Enviado', skipped: 'No enviado' },
     recoverySkip: { order_paid: 'ya pagó este pedido', order_not_expired: 'el pago sigue abierto', link_expired: 'el enlace había caducado', paid_later: 'compró después', recent_reminder: 'ya recibió otro aviso hace poco', unsubscribed: 'se dio de baja', retention: 'pasó el plazo de conservación' },
@@ -69,6 +69,7 @@ const T = {
     totalWeight: 'Peso total',
     weightMissing: n => `sin contar ${n} ${n === 1 ? 'artículo' : 'artículos'} sin peso`,
     buyer: 'Comprador',
+    noBuyer: 'Sin datos (no terminó el pago)',
     contact: 'Contacto',
     shipping: 'Enviar a',
     phone: 'Teléfono',
@@ -128,13 +129,13 @@ const T = {
     unpaid: 'Unpaid',
     unpaidHint: 'Checkouts that were opened and never finished (unpaid, failed or expired). They are not orders: nothing to do with them.',
     emptyUnpaid: 'No unfinished checkouts.',
-    unpaidRecoveryHint: 'If the buyer ticked «remind me if I do not finish», you see their email and whether the reminder was sent (only one, with the link to finish). Without the box nothing about them is stored.',
+    unpaidRecoveryHint: 'If the buyer left their email in the cart for the unfinished checkout reminder, you see it and whether the reminder was sent (only one, with the link to finish). If they did not, nothing about them is stored.',
     colRecovery: 'Reminder',
     recoveryTitle: 'Unfinished checkout reminder',
     recoveryEmail: 'Email',
     recoveryConsent: 'Consent',
     recoveryStatusLabel: 'Reminder',
-    recoveryNone: 'No consent',
+    recoveryNone: 'No email left',
     recoveryErased: 'Email erased (retention period)',
     recoveryStatus: { waiting: 'Consent, not sent', queued: 'Scheduled', sent: 'Sent', skipped: 'Not sent' },
     recoverySkip: { order_paid: 'this order was paid', order_not_expired: 'the checkout is still open', link_expired: 'the link had expired', paid_later: 'bought later', recent_reminder: 'got another reminder recently', unsubscribed: 'unsubscribed', retention: 'retention period passed' },
@@ -160,6 +161,7 @@ const T = {
     totalWeight: 'Total weight',
     weightMissing: n => `not counting ${n} ${n === 1 ? 'item' : 'items'} without weight`,
     buyer: 'Buyer',
+    noBuyer: 'No details (the payment was not finished)',
     contact: 'Contact',
     shipping: 'Ship to',
     phone: 'Phone',
@@ -450,6 +452,8 @@ function detailPane (order) {
   const buyer = order.delivery?.buyer || {}
   const ship = order.delivery?.shipping || {}
   const row = (label, value) => value ? [h('dt', {}, label), h('dd', {}, value)] : []
+  // An unfinished checkout has no buyer details (Stripe returns them only on payment).
+  const buyerRows = [...row(T.contact, [buyer.name, buyer.email].filter(Boolean).join(' · ')), ...row(T.phone, buyer.phone), ...row(T.company, buyer.business_name), ...row(T.taxId, buyer.tax_id), ...row(T.invoiceRequested, snapshot.invoiceRequested ? '✓' : ''), ...row(T.terms, snapshot.terms ? `${snapshot.terms.version} · ${date(snapshot.terms.acceptedAt)}` : '')]
   const address = [ship.line1, ship.line2, [ship.postal_code, ship.locality].filter(Boolean).join(' '), ship.region_name || ship.administrative_area, ship.country_name || ship.country_code].filter(Boolean).join('\n')
   const tracking = h('input', { class: 'input', type: 'text', maxlength: '200', placeholder: T.tracking, 'aria-label': T.tracking })
   const refreshOrder = async () => {
@@ -515,7 +519,7 @@ function detailPane (order) {
     })),
     weight.grams ? h('p', { class: 'muted small' }, `${T.totalWeight}: ${weightText(weight.grams, lang)}${weight.missing ? ` (${T.weightMissing(weight.missing)})` : ''}`) : null,
     h('h3', {}, T.buyer),
-    h('dl', { class: 'fields' }, ...row(T.contact, [buyer.name, buyer.email].filter(Boolean).join(' · ')), ...row(T.phone, buyer.phone), ...row(T.company, buyer.business_name), ...row(T.taxId, buyer.tax_id), ...row(T.invoiceRequested, snapshot.invoiceRequested ? '✓' : ''), ...row(T.terms, snapshot.terms ? `${snapshot.terms.version} · ${date(snapshot.terms.acceptedAt)}` : '')),
+    buyerRows.length ? h('dl', { class: 'fields' }, ...buyerRows) : h('p', { class: 'muted small' }, T.noBuyer),
     state.recovery && order.recovery !== undefined && (['pending', 'failed', 'expired'].includes(order.payment_status) || order.recovery?.status === 'sent')
       ? [h('h3', {}, T.recoveryTitle), h('dl', { class: 'fields' },
           ...row(T.recoveryEmail, order.recovery ? order.recovery.email || T.recoveryErased : T.recoveryNone),
@@ -524,7 +528,8 @@ function detailPane (order) {
       : null,
     ship.line1 ? [h('h3', {}, T.shipping), h('dl', { class: 'fields' }, ...row(ship.recipient || '', address), ...row(T.phone, ship.phone), ...row(T.notes, ship.notes))] : null,
     h('div', { class: 'actions' },
-      order.payment_status !== 'pending' ? h('button', { class: 'button', type: 'button', onclick: () => act(async () => saveBlob(await (await api(`orders/${order.id}/invoice.pdf`, { raw: true })).blob(), `invoice-${order.id.slice(0, 8)}.pdf`)) }, T.invoice) : null,
+      // Only a collected payment has an invoice (the Worker refuses the others: invoice_order_not_paid).
+      ['paid', 'partially_refunded', 'refunded'].includes(order.payment_status) ? h('button', { class: 'button', type: 'button', onclick: () => act(async () => saveBlob(await (await api(`orders/${order.id}/invoice.pdf`, { raw: true })).blob(), `invoice-${order.id.slice(0, 8)}.pdf`)) }, T.invoice) : null,
       order.refund_amount_minor > 0 ? h('button', { class: 'button', type: 'button', onclick: () => act(async () => saveBlob(await (await api(`orders/${order.id}/credit-note.pdf`, { raw: true })).blob(), `credit-note-${order.id.slice(0, 8)}.pdf`)) }, T.creditNote) : null,
       state.documents && ['paid', 'partially_refunded', 'refunded'].includes(order.payment_status) ? h('button', { class: `button${order.documents_sent_at ? '' : ' primary'}`, type: 'button', onclick: () => act(async () => { await api(`orders/${order.id}/documents`, { method: 'POST', body: { sent: !order.documents_sent_at } }); await refreshOrder() }) }, order.documents_sent_at ? T.docsUnmark : T.docsMark) : null,
       order.fulfillment_status === 'ready' ? h('button', { class: 'button primary', type: 'button', onclick: () => act(async () => { await api(`orders/${order.id}/manufacture`, { method: 'POST' }); await refreshOrder() }) }, T.manufacture) : null,

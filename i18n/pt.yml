@@ -224,3 +224,7 @@ calendar_events_count:
 calendar_year_prev: Ano anterior
 calendar_year_next: Ano seguinte
 calendar_details: Detalhes dos eventos
+commerce_recovery_consent: "O seu e-mail (opcional): se não terminar a compra, enviamos-lhe uma única vez a ligação para a concluir"
+commerce_recovery_placeholder: "voce@exemplo.pt"
+commerce_recovery_email_invalid: "Este e-mail não parece válido. Corrija-o ou apague-o; se voltar a premir o pagamento, continua sem aviso."
+commerce_recovery_privacy: "Como usamos o seu e-mail"

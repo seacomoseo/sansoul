@@ -56,7 +56,8 @@ const LOCALES = ['es', 'en', 'de', 'fr', 'it', 'pt']
 
 // Optional checkout keys: the page language for Stripe and the emails, and the
 // buyer's choices in the cart. The recovery email (14.37) is the only personal datum:
-// sent only while its box is ticked, never stored in the browser.
+// optional, sent only when it is a valid address (typing it is the consent, 14.38),
+// never stored in the browser.
 function checkoutOptions () {
   const email = recoveryEmail()
   const locale = (document.documentElement.lang || '').slice(0, 2).toLowerCase()
@@ -70,11 +71,30 @@ function checkoutOptions () {
 }
 
 const RECOVERY_EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-// The address typed in any copy of the field (drawer or cart page), when the box is ticked.
+// The address typed in any copy of the field (drawer or cart page).
+const recoveryValue = () => boxes(RECOVERY_EMAIL).map(input => input.value.trim()).find(Boolean) || ''
+const validRecovery = value => value.length <= 254 && RECOVERY_EMAIL_PATTERN.test(value)
 function recoveryEmail () {
-  if (!anyChecked(RECOVERY_BOX)) return null
-  const value = boxes(RECOVERY_EMAIL).map(input => input.value.trim()).find(Boolean) || ''
-  return value.length <= 254 && RECOVERY_EMAIL_PATTERN.test(value) ? value : null
+  const value = recoveryValue()
+  return value && validRecovery(value) ? value : null
+}
+// A mistyped address is flagged beside every copy of the field. Checkout stops once to
+// let the buyer fix it; pressing pay again with the same text pays without the reminder.
+let recoveryWarned = ''
+function showRecoveryError (show) {
+  boxes(RECOVERY_EMAIL).forEach((input, index) => {
+    const error = input.closest('.commerce__recovery')?.querySelector(RECOVERY_ERROR)
+    if (!error) return
+    error.id ||= `commerce-recovery-error-${index}`
+    error.hidden = !show
+    if (show) {
+      input.setAttribute('aria-invalid', 'true')
+      input.setAttribute('aria-describedby', error.id)
+    } else {
+      input.removeAttribute('aria-invalid')
+      input.removeAttribute('aria-describedby')
+    }
+  })
 }
 
 // The cart drawer and the cart page each render the same boxes, so every copy is
@@ -82,9 +102,9 @@ function recoveryEmail () {
 const TERMS_BOX = '[data-commerce-terms]'
 const INVOICE_BOX = '[data-commerce-invoice-request]'
 const AUDIENCE_BOX = '[data-commerce-audience-consent]'
-const RECOVERY_BOX = '[data-commerce-recovery-consent]'
 const RECOVERY_EMAIL = '[data-commerce-recovery-email]'
-const CART_BOXES = [TERMS_BOX, INVOICE_BOX, AUDIENCE_BOX, RECOVERY_BOX]
+const RECOVERY_ERROR = '[data-commerce-recovery-error]'
+const CART_BOXES = [TERMS_BOX, INVOICE_BOX, AUDIENCE_BOX]
 const boxes = selector => [...document.querySelectorAll(selector)]
 const anyChecked = selector => boxes(selector).some(box => box.checked)
 const termsBoxes = () => boxes(TERMS_BOX)
@@ -622,7 +642,10 @@ export function initCommerce () {
       return
     }
     const quote = currentQuote.quote
-    if (anyChecked(RECOVERY_BOX) && !recoveryEmail()) {
+    const typed = recoveryValue()
+    if (typed && !validRecovery(typed) && recoveryWarned !== typed) {
+      recoveryWarned = typed
+      showRecoveryError(true)
       announce('commerce_recovery_email_invalid')
       boxes(RECOVERY_EMAIL).find(input => input.offsetParent)?.focus()
       return
@@ -786,19 +809,28 @@ export function initCommerce () {
     const selector = box && CART_BOXES.find(item => box.matches(item))
     if (!selector) return
     boxes(selector).forEach(other => { other.checked = box.checked })
-    // The recovery box reveals its email field in every copy of the cart.
-    if (selector === RECOVERY_BOX) {
-      document.querySelectorAll('[data-commerce-recovery-field]').forEach(field => { field.hidden = !box.checked })
-      if (box.checked) box.closest('.commerce__options')?.querySelector(RECOVERY_EMAIL)?.focus()
-    }
     render()
   })
 
-  // Both copies of the recovery email keep the same value.
+  // Both copies of the recovery email keep the same value. The mistake notice appears
+  // when the buyer leaves a mistyped field and goes away as soon as the text is valid or empty.
   document.addEventListener('input', event => {
     const input = event.target instanceof HTMLInputElement && event.target.matches(RECOVERY_EMAIL) ? event.target : null
     if (!input) return
     boxes(RECOVERY_EMAIL).forEach(other => { if (other !== input) other.value = input.value })
+    const value = input.value.trim()
+    if (!value || validRecovery(value)) {
+      showRecoveryError(false)
+      if (statusMessage === message('commerce_recovery_email_invalid')) {
+        statusMessage = ''
+        render()
+      }
+    }
+  })
+  document.addEventListener('change', event => {
+    const input = event.target instanceof HTMLInputElement && event.target.matches(RECOVERY_EMAIL) ? event.target : null
+    const value = input?.value.trim()
+    if (value && !validRecovery(value)) showRecoveryError(true)
   })
 
   document.addEventListener('change', event => {

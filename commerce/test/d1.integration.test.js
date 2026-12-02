@@ -1657,7 +1657,7 @@ export async function onRequest (context) {
 // Recovery of unfinished checkouts (14.37) end to end on local D1 with every
 // migration: the fake provider stands in for Stripe and the notices run their real
 // logic over a fake Gmail (COMMERCE_FAKE_EMAIL=gmail), so D1 ends as in production.
-test('Pages Functions + local D1: unfinished checkout recovery, with and without the box', { timeout: D1_TEST_TIMEOUT_MS }, async () => {
+test('Pages Functions + local D1: unfinished checkout recovery, with and without an email', { timeout: D1_TEST_TIMEOUT_MS }, async () => {
   const workspace = mkdtempSync(resolve(process.env.TMPDIR || tmpdir(), 'commerce-d1-recovery-'))
   let server
   try {
@@ -1780,7 +1780,7 @@ test('Pages Functions + local D1: unfinished checkout recovery, with and without
     assert.ok(sent[0].notified_at > 0)
     const outbox = await queryD1(databaseName, "SELECT order_id, status, attempts FROM outbox WHERE event_type = 'buyer.recovery'", workspace)
     assert.deepEqual(outbox, [{ order_id: consentedId, status: 'delivered', attempts: 1 }])
-    // Nothing personal about the buyer without the box: no delivery row, no recovery row.
+    // Nothing personal about the buyer without an email: no delivery row, no recovery row.
     assert.equal((await queryD1(databaseName, 'SELECT order_id FROM order_delivery_details', workspace)).length, 0)
     assert.equal((await queryD1(databaseName, `SELECT payment_status FROM orders WHERE id = '${plainId}'`, workspace))[0].payment_status, 'expired')
     assert.equal((await queryD1(databaseName, `SELECT status FROM stock_reservations WHERE order_id = '${consentedId}'`, workspace))[0].status, 'expired')

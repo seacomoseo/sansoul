@@ -42,6 +42,41 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.38.0 — 2026-12-02 — Aviso de compra a medias con un solo campo
+
+**Impacto:** solo proyectos con `abandoned_recovery.enabled`. El carrito deja de mostrar la casilla «Guárdame el carrito y
+avísame…» que desplegaba el correo: ahora hay **un único campo de correo opcional**, vacío, cuya etiqueta explica su única
+finalidad («Tu correo (opcional): si no terminas la compra, te mandamos una vez el enlace para acabarla») y que enlaza
+debajo a la sección de privacidad (`/privacidad/#aviso-compra-a-medias`, ancla fija que pone el shortcode
+`commerce-privacy`). Escribir un correo válido es el acto afirmativo del consentimiento (art. 21 LSSI y art. 6.1.a RGPD):
+se guarda igual que antes (versión del texto y fecha) y Stripe lo recibe como `customer_email`. Vacío, no se guarda nada.
+Mal escrito, el carrito lo avisa junto al campo, se detiene una vez al pulsar pagar y, si se vuelve a pulsar, paga sin
+aviso. Una casilla obligatoria no valdría (el consentimiento no sería libre, art. 7.4 RGPD) y pedir en la web los datos
+que pide Stripe haría perder el autocompletado de Apple Pay, Google Pay y Link.
+
+`consent_text` conserva su nombre y su formato (string o mapa por idioma), pero ahora es la **etiqueta del campo**: si lo
+tenías personalizado con la frase de una casilla, reescríbelo para que diga que el correo es opcional y para qué sirve. El
+texto por defecto está en los seis idiomas. El panel «Pedidos» dice «Si el comprador dejó su correo…» y «No dejó su
+correo» en lugar de hablar de la casilla.
+
+```yaml
+abandoned_recovery:
+  enabled: true
+  consent_version: recovery-2026-12-02  # nueva versión: el texto que se acepta ha cambiado
+  consent_text:                         # opcional; etiqueta del campo; por defecto, la del motor (seis idiomas)
+    es: "Tu correo (opcional): si no terminas la compra, te mandamos una vez el enlace para acabarla"
+```
+
+**Acciones obligatorias:** ninguna. Recomendado si usas la opción: cambia `consent_version` (el texto aceptado es otro),
+revisa `consent_text` si lo personalizaste y regenera la política de privacidad (el shortcode ya describe el campo). Si tu
+política no usa el shortcode, describe el campo a mano y pon el ancla `{#aviso-compra-a-medias}` en su título.
+
+Además: `sh do update` sin terminal interactiva (agente, cron, `ssh` sin `-t`) pasa solo a modo no interactivo
+(`CI=true`), así que ya no hace falta `CI=true sh do update` para que pnpm reemplace `node_modules`.
+
+**Validación:** el carrito muestra el campo (sin casilla) en el cajón y en la página del carrito; con un correo, el pago
+abierto aparece en «Sin pagar» con ese correo; sin correo, sin datos.
+
 ## 14.37.0 — 2026-12-01 — Recuperación de compras a medias
 
 **Impacto:** opción nueva del comercio, `abandoned_recovery` en `data/commerce.yml`; sin ella nada cambia, salvo la

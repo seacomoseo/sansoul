@@ -7,7 +7,8 @@ Context: none. Retention comes from data/commerce.yml `privacy_retention` (optio
   The recipients line follows `order_notices` (merchant notice, buyer confirmation, buyer invoice).
   With `audience.enabled` adds the consent section: `privacy_retention.contacts` (optional) and
   `audience.provider` (optional, e.g. "Brevo (Sendinblue SAS, Francia)") name retention and sender.
-  With `abandoned_recovery.enabled` (14.37) adds the unfinished-checkout reminder section:
+  With `abandoned_recovery.enabled` (14.37) adds the unfinished-checkout reminder section, anchored
+  at #aviso-compra-a-medias (14.38; the cart field links there):
   `privacy_retention.recovery` (optional) or `abandoned_recovery.retention_days` (default 30).
 Renders: Markdown section (Spanish) or nothing.
 */}}
@@ -49,9 +50,9 @@ Si al comprar marca la casilla de avisos{{ with $consentText }} («{{ . | plaini
     {{- if reflect.IsMap $recoveryText -}}{{- $recoveryText = index $recoveryText "es" | default (index $recoveryText "en") | default "" -}}{{- end }}
     {{- $recoveryDays := .retention_days | default 30 }}
 
-#### Aviso si no termina la compra (opcional)
-Si en el carrito marca la casilla{{ with $recoveryText }} «{{ . | plainify }}»{{ end }} y escribe su correo, lo guardamos junto con el pedido sin pagar, el idioma, la fecha y la versión del texto aceptado, y se lo pasamos a Stripe para que no tenga que escribirlo de nuevo en la página de pago. Si el pago no se completa, le enviaremos **un único correo** con el resumen del carrito y un enlace para terminar la compra (lo genera Stripe y caduca a los 30 días). No lo enviamos si ha comprado después con ese correo. La casilla aparece desmarcada y la compra no depende de ella: sin marcarla no guardamos ningún dato de los pagos que no se terminan.
-- **Base legal:** Art. 6(1)(a) RGPD (consentimiento), que puede retirar en cualquier momento respondiendo al aviso o escribiéndonos.
+#### Aviso si no termina la compra (opcional) {#aviso-compra-a-medias}
+En el carrito hay un campo opcional para su correo{{ with $recoveryText }}, con el texto «{{ . | plainify }}»,{{ end }} que tiene una sola finalidad: si el pago no se completa, enviarle **un único correo** con el resumen del carrito y un enlace para terminar la compra (lo genera Stripe y caduca a los 30 días). No lo enviamos si ha comprado después con ese correo. Si lo escribe, guardamos el correo junto con el pedido sin pagar, el idioma, la fecha y la versión del texto del campo, y se lo pasamos a Stripe para que no tenga que escribirlo de nuevo en la página de pago. El campo aparece vacío y la compra no depende de él: si lo deja vacío no guardamos ningún dato de los pagos que no se terminan.
+- **Base legal:** Art. 6(1)(a) RGPD (consentimiento): escribir el correo en ese campo, que solo sirve para este aviso, es la autorización expresa que pide el art. 21 de la LSSI. Puede retirarla en cualquier momento respondiendo al aviso o escribiéndonos.
 - **Conservación:** {{ index $retention "recovery" | default (printf "%d días desde el último cambio (el aviso o la caducidad del pago); después se borran automáticamente" $recoveryDays) }}.
 - **Destinatarios:** Stripe (rellena el correo en su página de pago) y nuestro proveedor de alojamiento (Cloudflare). El aviso se envía desde el mismo correo que usamos para los pedidos.
     {{- end -}}{{- end -}}

@@ -224,3 +224,7 @@ calendar_events_count:
 calendar_year_prev: Vorheriges Jahr
 calendar_year_next: Nächstes Jahr
 calendar_details: Veranstaltungsdetails
+commerce_recovery_consent: "Ihre E-Mail (optional): Wenn Sie den Kauf nicht abschließen, senden wir Ihnen einmal den Link, um ihn zu beenden"
+commerce_recovery_placeholder: "sie@beispiel.de"
+commerce_recovery_email_invalid: "Diese E-Mail-Adresse scheint ungültig. Korrigieren oder löschen Sie sie; wenn Sie erneut auf Bezahlen tippen, geht es ohne Erinnerung weiter."
+commerce_recovery_privacy: "Wie wir Ihre E-Mail verwenden"

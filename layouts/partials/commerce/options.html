@@ -6,10 +6,13 @@ Renders: the `notes.cart` notice (with a «Request a quote» button that opens t
   drawer, commerce/quote-view, when the quote request is on; commerce.js shows it only while the
   `when` conditions of commerce/quote-settings hold), the
   invoice request box (order_notices.buyer_invoice: on_request), the promotions consent (audience) and
-  the recovery box (abandoned_recovery, 14.37): unchecked, it reveals an email field; the cart sends
-  the address only while the box is ticked and never stores it in the browser.
-  The required terms box stays beside the pay button (commerce/checkout). Boxes sync across surfaces
-  by data attribute (commerce.js).
+  the optional recovery email field (abandoned_recovery; 14.37 hid it behind a box, 14.38 shows only
+  the field): its label states the one purpose, a link points to the privacy section
+  (page/privacy#aviso-compra-a-medias, written by the commerce-privacy shortcode) and typing a valid
+  address is the consent. The cart sends the address only when it is valid and never stores it in
+  the browser.
+  The required terms box stays beside the pay button (commerce/checkout). Boxes and the email sync
+  across surfaces by data attribute (commerce.js).
 Side effects: None.
 */}}
 {{- $quote := partial "commerce/quote-settings" . -}}
@@ -47,11 +50,17 @@ Side effects: None.
     {{- if $recovery }}
       {{- $text := .abandoned_recovery.consent_text | default (i18n "commerce_recovery_consent") -}}
       {{- if reflect.IsMap $text }}{{ $text = index $text $lang | default (index $text "es") | default (i18n "commerce_recovery_consent") }}{{ end }}
-  <label class="commerce__option"><input type="checkbox" data-commerce-recovery-consent> <span>{{ $text | markdownify }}</span></label>
-  <label class="commerce__field commerce__recovery-email" data-commerce-recovery-field hidden>
-    <span>{{ i18n "commerce_recovery_email" }}</span>
-    <span class="commerce__control"><input type="email" data-commerce-recovery-email inputmode="email" autocomplete="email" maxlength="254" placeholder="{{ i18n "commerce_recovery_placeholder" }}"></span>
-  </label>
+      {{- $privacy := site.GetPage "page/privacy" }}
+  <div class="commerce__recovery">
+    <label class="commerce__field">
+      <span>{{ $text | markdownify }}</span>
+      <span class="commerce__control"><input type="email" name="email" data-commerce-recovery-email inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" maxlength="254" placeholder="{{ i18n "commerce_recovery_placeholder" }}"></span>
+    </label>
+    <p class="commerce__recovery-error" data-commerce-recovery-error hidden>{{ i18n "commerce_recovery_email_invalid" }}</p>
+      {{- with $privacy }}
+    <p class="commerce__recovery-privacy"><a href="{{ .RelPermalink }}#aviso-compra-a-medias" target="_blank" rel="noopener">{{ i18n "commerce_recovery_privacy" }}</a></p>
+      {{- end }}
+  </div>
     {{- end }}
 </div>
   {{- end -}}

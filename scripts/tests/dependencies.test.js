@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { dependencyManager, checkDependencyManager, ensureRuntimeDependencies, installDependencies } from '../dependencies.js'
+import { dependencyManager, checkDependencyManager, ensureRuntimeDependencies, installDependencies, nonInteractiveEnv } from '../dependencies.js'
 
 test('dependency manager selection preserves npm consumers and rejects ambiguity', () => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'sansoul-manager-'))
@@ -87,4 +87,12 @@ test('sh do new installs missing runtime packages where Node will look for them'
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
   }
+})
+
+test('without a terminal pnpm runs in CI mode; a terminal or an explicit CI keeps the environment', () => {
+  const env = { PATH: '/bin' }
+  assert.deepEqual(nonInteractiveEnv(env, false), { PATH: '/bin', CI: 'true' })
+  assert.equal(nonInteractiveEnv(env, true), env)
+  const ci = { PATH: '/bin', CI: '0' }
+  assert.equal(nonInteractiveEnv(ci, false), ci)
 })

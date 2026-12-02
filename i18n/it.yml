@@ -224,3 +224,7 @@ calendar_events_count:
 calendar_year_prev: Anno precedente
 calendar_year_next: Anno successivo
 calendar_details: Dettagli degli eventi
+commerce_recovery_consent: "La tua email (facoltativa): se non completi l'acquisto, ti inviamo una sola volta il link per terminarlo"
+commerce_recovery_placeholder: "tu@esempio.it"
+commerce_recovery_email_invalid: "Questa email non sembra valida. Correggila o cancellala; se premi di nuovo il pagamento, prosegui senza promemoria."
+commerce_recovery_privacy: "Come usiamo la tua email"

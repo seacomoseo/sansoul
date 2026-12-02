@@ -16,6 +16,7 @@ import { createInterface } from 'node:readline/promises'
 import { ensurePnpm, preflightEngineMove, preflightPnpm, relocateEngine } from './consumer-layout.js'
 import { validateToken } from './lifecycle.js'
 import { engineDir as themeDir, relativeEnginePath } from './engine-paths.js'
+import { nonInteractiveEnv } from './dependencies.js'
 
 const projectDir = process.cwd()
 const corePath = relativeEnginePath(projectDir)
@@ -35,6 +36,12 @@ await main()
 
 async function main () {
   validateArguments()
+  // Without a terminal (agents, cron, ssh without -t) every child runs in CI mode, so pnpm
+  // replaces node_modules instead of asking; manual migration checks still wait for a person.
+  if (nonInteractiveEnv() !== process.env) {
+    process.env.CI = 'true'
+    console.log('No interactive terminal: running in non-interactive mode (CI=true).')
+  }
   if (args.includes('--help')) {
     console.log('Usage: sh do update [--check]')
     console.log('  --check  Fetch remote metadata and run all preflight checks without updating files.')

@@ -239,10 +239,10 @@ commerce_checkout_note: Secure payment with Stripe. You will review the order be
 commerce_invoice_request: "I want an invoice (if you buy as a company, add your tax ID on the payment page)"
 commerce_terms_accept: "I have read and accept the terms of sale"
 commerce_terms_required: "Accept the terms of sale to continue."
-commerce_recovery_consent: "Save my cart and email me if I do not finish my order (one reminder only)"
-commerce_recovery_email: "Your email for the reminder"
+commerce_recovery_consent: "Your email (optional): if you do not finish your order, we send you the link to complete it, once"
 commerce_recovery_placeholder: "you@example.com"
-commerce_recovery_email_invalid: "Enter a valid email for the reminder or untick the box."
+commerce_recovery_email_invalid: "This email does not look valid. Fix it or clear it; if you press pay again, you continue without the reminder."
+commerce_recovery_privacy: "How we use your email"
 commerce_subtotal: Subtotal
 commerce_shipping: Shipping
 commerce_tax: Tax

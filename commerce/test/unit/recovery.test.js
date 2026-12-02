@@ -202,7 +202,7 @@ test('catalog: abandoned_recovery compiles with defaults and bounds, absent when
   }
 })
 
-test('checkout keeps the email only with the box, out of the snapshot, and shortens the session', async () => {
+test('checkout keeps the email only when the buyer types it, out of the snapshot, and shortens the session', async () => {
   const db = database()
   const env = environment(db)
   const cat = catalog()
@@ -259,7 +259,7 @@ test('expired with consent: one reminder with Stripe link, Reply-To the shop, ne
   const plain = orderOf(db, plainCreated.body.order_id)
 
   assert.equal((await expired(env, order)).status, 200)
-  // Without the box: Stripe sends no email; even if one came, nothing personal is stored.
+  // Without an email in the cart: Stripe sends none; even if one came, nothing personal is stored.
   assert.equal((await expired(env, plain, { customer_details: { email: 'nadie@example.invalid' } })).status, 200)
   assert.equal(orderOf(db, order.id).payment_status, 'expired')
   assert.equal(orderOf(db, plain.id).payment_status, 'expired')
@@ -445,4 +445,28 @@ test('Stripe adapter: expires_at, recovery and the prefilled email, never the US
   } finally {
     globalThis.fetch = original
   }
+})
+
+// 14.38: one optional email field, no box. Typing a valid address is the consent; the
+// label states the one purpose and links to the privacy section, which has a fixed anchor.
+test('cart: one optional email field without a box, privacy link and six languages', () => {
+  const read = path => readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8')
+  const options = read('layouts/partials/commerce/options.html')
+  const recoveryBlock = options.slice(options.indexOf('{{- if $recovery }}'))
+  assert.equal(/type="checkbox"[^>]*recovery/.test(options), false, 'no recovery box')
+  assert.equal(options.includes('data-commerce-recovery-consent'), false)
+  const input = recoveryBlock.match(/<input[^>]*data-commerce-recovery-email[^>]*>/)?.[0] || ''
+  for (const attribute of ['type="email"', 'autocomplete="email"', 'inputmode="email"', 'maxlength="254"']) assert.ok(input.includes(attribute), attribute)
+  assert.equal(/\b(required|checked)\b/.test(input), false, 'optional and empty')
+  assert.ok(recoveryBlock.includes('#aviso-compra-a-medias'), 'links to the privacy section')
+  assert.ok(read('layouts/shortcodes/commerce-privacy.html').includes('{#aviso-compra-a-medias}'), 'fixed anchor')
+  for (const lang of ['es', 'en', 'de', 'fr', 'it', 'pt']) {
+    const i18n = read(`i18n/${lang}.yml`)
+    for (const key of ['commerce_recovery_consent', 'commerce_recovery_placeholder', 'commerce_recovery_email_invalid', 'commerce_recovery_privacy']) {
+      assert.match(i18n, new RegExp(`^${key}: .+`, 'm'), `${lang}: ${key}`)
+    }
+  }
+  const script = read('assets/js/commerce.js')
+  assert.equal(script.includes('data-commerce-recovery-consent'), false, 'the cart script no longer needs a box')
+  assert.match(script, /recovery_email: email/)
 })

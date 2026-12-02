@@ -656,6 +656,46 @@ html:has(.commerce__drawer[open]) {
   }
 }
 
+// Optional recovery email (abandoned_recovery): the label carries the purpose, the field
+// stays readable on the white drawer and on the soft cart page aside.
+.commerce__recovery {
+  margin: 0 0 .75rem;
+  .commerce__field > span:first-child {
+    color: inherit;
+    font-size: .875rem;
+    line-height: 1.4;
+    p {
+      margin: 0;
+    }
+  }
+  .commerce__control {
+    background-color: $white;
+  }
+}
+
+.commerce__recovery-error,
+.commerce__recovery-privacy {
+  margin: .375rem 0 0;
+  font-size: .8125rem;
+  line-height: 1.4;
+}
+
+.commerce__recovery-error {
+  color: var(--title);
+  font-weight: 600;
+  &[hidden] {
+    display: none;
+  }
+}
+
+.commerce__recovery-privacy {
+  color: var(--c-muted);
+  a {
+    color: inherit;
+    text-decoration: underline;
+  }
+}
+
 
 // CHECKOUT BLOCK (drawer footer and cart page aside)
 
@@ -680,8 +720,7 @@ html:has(.commerce__drawer[open]) {
 }
 
 .commerce__hint,
-.commerce__note,
-.commerce__recovery-email {
+.commerce__note {
   margin: -.25rem 0 .75rem;
   &[hidden] {
     display: none;
