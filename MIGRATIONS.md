@@ -42,6 +42,60 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.39.0 — 2026-12-02 — Envío por tramos de peso, países de la UE, aviso por producto y conceptos libres
+
+**Impacto:** solo proyectos con comercio. Todo es opcional y compatible: sin las claves nuevas, nada cambia.
+
+- **Tramos de peso en el envío.** El `shipping` de un destino o de una zona (`zones`, 14.35) acepta `weight_tiers` en
+  lugar de `amount`: una lista de `{ up_to_kg, amount }` de menor a mayor. Manda el primer tramo cuyo límite cubre el
+  peso embalado del pedido (`commerce_weight_kg` × cantidad); el límite es inclusivo (2 kg exactos son del tramo de 2).
+  Por encima del último tramo, o con algún producto sin peso, el pedido va a presupuesto (`shipping_quote_required`),
+  como con `max_weight_kg`. `weight_tiers` no se combina con `amount` ni con `max_weight_kg` (el build lo rechaza); sí
+  con `max_units`. El carrito muestra el importe del tramo que calcula el servidor.
+- **Los 27 países de la UE.** `totals_policy.destinations` admite ahora AT, BE, BG, CY, CZ, DE, DK, EE, ES, FI, FR, GR,
+  HR, HU, IE, IT, LT, LU, LV, MT, NL, PL, PT, RO, SE, SI y SK, cada uno con su formato de código postal (el webhook lo
+  comprueba igual que en España). Un país fuera de esa lista detiene el build con
+  `invalid_totals_policy_country_not_supported_XX`. Para no repetir la misma regla 26 veces, usa un ancla YAML
+  (`FR: &ue` … `DE: *ue`). `default_country` (opcional) es el país que el carrito propone; los demás salen por orden
+  alfabético de su nombre. Las proformas siguen comprobando solo los códigos de España, Francia y Portugal.
+- **Aviso por producto** (`commerce_notice`, campo «Aviso de compra» del CMS, traducible, markdown con negrita y
+  enlaces): sale junto al botón de compra de la ficha y en el carrito bajo la línea de ese producto. Sin el campo, nada.
+- **Conceptos libres en las proformas.** El editor tiene un botón propio «Añadir concepto libre» junto a «Añadir
+  producto» (antes era la opción «Otro concepto» escondida en el buscador). La línea libre lleva concepto, cantidad y
+  precio propios y el IVA de la proforma; en la factura sale con su texto, sin `item_label`.
+
+```yaml
+totals_policy:
+  version: tienda-2026-12
+  default_country: ES
+  destinations:
+    ES:
+      tax: { mode: inclusive, rate_percent: 21 }
+      shipping: { amount: 6, tax: { mode: inclusive, rate_percent: 21 } }
+      zones:
+        - name: canarias-ceuta-melilla
+          postal_prefixes: ['35', '38', '51', '52']
+          tax: { mode: exempt, remove_included_percent: 21 }
+          shipping:
+            tax: { mode: exempt }
+            weight_tiers:
+              - { up_to_kg: 2, amount: 13 }
+              - { up_to_kg: 5, amount: 37 }
+              - { up_to_kg: 10, amount: 46 }
+    FR: &ue
+      tax: { mode: inclusive, rate_percent: 21 }
+      shipping: { amount: 13, tax: { mode: inclusive, rate_percent: 21 } }
+    DE: *ue
+```
+
+**Acciones obligatorias:** ninguna. Si añades países o tramos, cambia `totals_policy.version` y
+`checkout_legal_version`, y actualiza las condiciones de venta y las notas del carrito.
+
+**Validación:** `POST /api/commerce/quote` devuelve el envío del tramo según el peso y 409 `shipping_quote_required`
+por encima del último; un código postal de un país de la UE se cotiza con su regla; la ficha con `commerce_notice`
+muestra el aviso y el carrito lo repite bajo la línea; en Pedidos → Presupuestos, «Añadir concepto libre» crea una
+línea sin producto que sale en el PDF.
+
 ## 14.38.0 — 2026-12-02 — Aviso de compra a medias con un solo campo
 
 **Impacto:** solo proyectos con `abandoned_recovery.enabled`. El carrito deja de mostrar la casilla «Guárdame el carrito y

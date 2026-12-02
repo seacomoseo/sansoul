@@ -1692,4 +1692,6 @@ page_commerce_weight_kg: Peso embalado (kg)
 page_commerce_weight_kg_hint: Peso del producto ya embalado para enviarlo solo. Si falta, el pedido va a presupuesto cuando el envío tiene límite de peso.
 page_commerce_dimensions_cm: Medidas de la caja (cm)
 page_commerce_dimensions_cm_hint: Largo × ancho × alto del producto embalado, por ejemplo 31 × 22 × 15. Solo lo ves tú, en los avisos de presupuesto, en Pedidos y en las proformas, para embalar y calcular los portes.
+page_commerce_notice: Aviso de compra
+page_commerce_notice_hint: "Opcional. Consejo corto que sale junto al botón de compra y en el carrito bajo este producto, por ejemplo «Para institutos te conviene el [pack de 3](/producto/pack/)». Admite negrita y enlaces."
 page_commerce_quote_hint: Muestra una solicitud de presupuesto en lugar de añadir el producto al carrito.

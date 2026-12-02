@@ -14,23 +14,60 @@ const MAX_WEIGHT_GRAMS = 1000000
 
 // Only countries with a known postal-code format can be sold to: the zone of a
 // destination is derived from its postal code, never from a browser label.
-export const POSTAL_CODE_FORMATS = Object.freeze({
-  ES: /^(?:0[1-9]|[1-4][0-9]|5[0-2])[0-9]{3}$/,
-  FR: /^[0-9]{5}$/,
-  PT: /^[1-9][0-9]{6}$/
+// Formats are SQLite GLOB patterns made only of character classes, so the same
+// text is a JS regular expression and a SQL predicate (14.39: the 27 EU countries).
+// Codes are compared normalized: no spaces or dashes, upper case, without a leading
+// country prefix (LV-1050 → 1050).
+const D = '[0-9]'
+const N = '[1-9]'
+const EIR = '[0-9AC-FHKNPRTV-Y]'
+const digits = (first, rest) => first + D.repeat(rest)
+const POSTAL_CODE_GLOBS = Object.freeze({
+  AT: [digits(N, 3)],
+  BE: [digits(N, 3)],
+  BG: [digits(N, 3)],
+  CY: [digits(N, 3)],
+  CZ: [digits('[1-7]', 4)],
+  DE: [digits(D, 4)],
+  DK: [digits(N, 3)],
+  EE: [digits(N, 4)],
+  ES: ['0' + N + D.repeat(3), '[1-4]' + D.repeat(4), '5[0-2]' + D.repeat(3)],
+  FI: [digits(D, 4)],
+  FR: [digits(D, 4)],
+  GR: [digits('[1-8]', 4)],
+  HR: [digits('[1-5]', 4)],
+  HU: [digits(N, 3)],
+  // Eircode: routing key (letter + 2 digits, or D6W) and a 4-character identifier.
+  IE: ['[AC-FHKNPRTV-Y]' + D + D + EIR.repeat(4), 'D6W' + EIR.repeat(4)],
+  IT: [digits(D, 4)],
+  LT: [digits(D, 4)],
+  LU: [digits(N, 3)],
+  LV: [digits('[1-5]', 3)],
+  MT: ['[A-Z][A-Z][A-Z]' + D.repeat(4)],
+  NL: [digits(N, 3) + '[A-Z][A-Z]'],
+  PL: [digits(D, 4)],
+  PT: [digits(N, 6)],
+  RO: [digits(D, 5)],
+  SE: [digits(N, 4)],
+  SI: [digits(N, 3)],
+  SK: [digits('[089]', 4)]
 })
 
-// SQL predicates over an already-normalized postal code column; keep in sync with
-// POSTAL_CODE_FORMATS. Used to evaluate stored delivery addresses atomically.
-const POSTAL_CODE_SQL = Object.freeze({
-  ES: column => `(length(${column}) = 5 AND ${column} GLOB '[0-9][0-9][0-9][0-9][0-9]' AND substr(${column}, 1, 2) BETWEEN '01' AND '52')`,
-  FR: column => `(length(${column}) = 5 AND ${column} GLOB '[0-9][0-9][0-9][0-9][0-9]')`,
-  PT: column => `(length(${column}) = 7 AND ${column} GLOB '[1-9][0-9][0-9][0-9][0-9][0-9][0-9]')`
-})
+export const POSTAL_CODE_FORMATS = Object.freeze(Object.fromEntries(Object.entries(POSTAL_CODE_GLOBS)
+  .map(([country, globs]) => [country, new RegExp(`^(?:${globs.join('|')})$`)])))
 
+// Country prefixes some buyers type before the number (LV-1050, L-1234).
+const POSTAL_PREFIXES = Object.freeze({ LT: ['LT'], LU: ['LU', 'L'], LV: ['LV'], SI: ['SI'], CY: ['CY'], HR: ['HR'], FI: ['FI'], SE: ['SE'], AT: ['AT', 'A'], DE: ['DE', 'D'], BE: ['BE', 'B'], DK: ['DK'], CZ: ['CZ'], SK: ['SK'], EE: ['EE'], GR: ['GR'], PL: ['PL'], BG: ['BG'], HU: ['HU'], RO: ['RO'], IT: ['IT', 'I'], FR: ['FR', 'F'], PT: ['PT'] })
+
+// Proformas (14.11) only checked Spanish, French and Portuguese codes; other countries
+// accept any code there (the merchant prices them by hand), as before 14.39.
+export const QUOTE_POSTAL_COUNTRIES = Object.freeze(['ES', 'FR', 'PT'])
+
+// SQL predicate over an already-normalized postal code column; '0' for unknown countries.
+// Used to evaluate stored delivery addresses atomically.
 export function postalCodeSql (country, column) {
-  const format = POSTAL_CODE_SQL[country]
-  return format ? format(column) : '0'
+  const globs = Object.hasOwn(POSTAL_CODE_GLOBS, country) ? POSTAL_CODE_GLOBS[country] : null
+  return globs ? `(${globs.map(glob => `${column} GLOB '${glob}'`).join(' OR ')})` : '0'
 }
 
 function object (value) {
@@ -97,10 +134,27 @@ function validZones (zones, excluded) {
   return true
 }
 
+// Shipping is a flat amount (optionally capped by weight or units) or, since 14.39,
+// weight tiers: the first tier whose limit holds the order's packed weight sets the
+// amount; above the last one, or with a product without weight, the order goes to quote.
+const MAX_WEIGHT_TIERS = 20
+function validWeightTiers (tiers) {
+  if (!Array.isArray(tiers) || tiers.length < 1 || tiers.length > MAX_WEIGHT_TIERS) return false
+  let previous = 0
+  for (const tier of tiers) {
+    if (!exactKeys(tier, ['maxWeightGrams', 'amountMinor']) || !positiveInteger(tier.maxWeightGrams, MAX_WEIGHT_GRAMS) || !amount(tier.amountMinor)) return false
+    if (tier.maxWeightGrams <= previous) return false
+    previous = tier.maxWeightGrams
+  }
+  return true
+}
+
 function validShipping (value) {
-  return exactKeys(value, ['amountMinor', 'tax'], ['maxWeightGrams', 'maxUnits']) &&
-    amount(value.amountMinor) && validTax(value.tax) &&
-    (!Object.hasOwn(value, 'maxWeightGrams') || positiveInteger(value.maxWeightGrams, MAX_WEIGHT_GRAMS)) &&
+  if (!exactKeys(value, ['tax'], ['amountMinor', 'weightTiers', 'maxWeightGrams', 'maxUnits']) || !validTax(value.tax)) return false
+  const tiers = Object.hasOwn(value, 'weightTiers')
+  if (tiers === Object.hasOwn(value, 'amountMinor')) return false
+  if (tiers ? !validWeightTiers(value.weightTiers) || Object.hasOwn(value, 'maxWeightGrams') : !amount(value.amountMinor)) return false
+  return (!Object.hasOwn(value, 'maxWeightGrams') || positiveInteger(value.maxWeightGrams, MAX_WEIGHT_GRAMS)) &&
     (!Object.hasOwn(value, 'maxUnits') || positiveInteger(value.maxUnits, MAX_ITEMS * MAX_QUANTITY))
 }
 
@@ -128,9 +182,14 @@ export function assertTotalsPolicy (policy) {
 
 export function normalizePostalCode (country, value) {
   if (typeof value !== 'string' || value.length > 16) return null
-  const postalCode = value.replace(/[\s-]/g, '').toUpperCase()
-  const format = POSTAL_CODE_FORMATS[country]
-  return format && format.test(postalCode) ? postalCode : null
+  let postalCode = value.replace(/[\s-]/g, '').toUpperCase()
+  const format = Object.hasOwn(POSTAL_CODE_FORMATS, country) ? POSTAL_CODE_FORMATS[country] : null
+  if (!format) return null
+  if (!format.test(postalCode)) {
+    const prefix = (POSTAL_PREFIXES[country] || []).find(candidate => postalCode.startsWith(candidate) && format.test(postalCode.slice(candidate.length)))
+    if (prefix) postalCode = postalCode.slice(prefix.length)
+  }
+  return format.test(postalCode) ? postalCode : null
 }
 
 // Same rule for the quoted destination and for the address the payment provider
@@ -221,21 +280,36 @@ function splitAmount (value, tax) {
   return { net: base, tax: addedTax, total: base + addedTax, added: addedTax }
 }
 
-// Flat shipping applies only while the order stays inside its declared limits;
-// unknown weights never count as light. Anything else goes to a manual quote.
-function requireFlatShippingEligible (snapshot, shipping) {
+// Packed weight of the order in grams, or null when a product has no weight.
+export function orderWeightGrams (items) {
+  let grams = 0
+  for (const item of items) {
+    if (!Number.isSafeInteger(item.weightGrams)) return null
+    grams += item.weightGrams * item.quantity
+  }
+  return grams
+}
+
+// The shipping amount for this order (catalog terms, before taking out included tax).
+// Flat shipping applies only while the order stays inside its declared limits and
+// weight tiers only up to the last tier; unknown weights never count as light.
+// Anything else goes to a manual quote.
+export function shippingAmountFor (snapshot, shipping) {
   if (Object.hasOwn(shipping, 'maxUnits')) {
     const units = snapshot.items.reduce((total, item) => total + item.quantity, 0)
     if (units > shipping.maxUnits) throw new CommerceError('shipping_quote_required', 409)
   }
-  if (Object.hasOwn(shipping, 'maxWeightGrams')) {
-    let grams = 0
-    for (const item of snapshot.items) {
-      if (!Number.isSafeInteger(item.weightGrams)) throw new CommerceError('shipping_quote_required', 409)
-      grams += item.weightGrams * item.quantity
+  if (Object.hasOwn(shipping, 'weightTiers') || Object.hasOwn(shipping, 'maxWeightGrams')) {
+    const grams = orderWeightGrams(snapshot.items)
+    if (grams === null) throw new CommerceError('shipping_quote_required', 409)
+    if (Object.hasOwn(shipping, 'weightTiers')) {
+      const tier = shipping.weightTiers.find(candidate => grams <= candidate.maxWeightGrams)
+      if (!tier) throw new CommerceError('shipping_quote_required', 409)
+      return tier.amountMinor
     }
     if (grams > shipping.maxWeightGrams) throw new CommerceError('shipping_quote_required', 409)
   }
+  return shipping.amountMinor
 }
 
 /**
@@ -253,7 +327,7 @@ export function calculateOrderTotals (snapshot, policy, destination) {
   if (!Object.hasOwn(policy.destinations, country)) throw new CommerceError('destination_not_supported')
   const { rule, destination: zone } = resolveDestinationRule(policy.destinations[country], country, postalCode)
   if (!isEligibleDestination(zone, country, postalCode)) throw new CommerceError('destination_quote_required', 409)
-  requireFlatShippingEligible(snapshot, rule.shipping)
+  const shippingAmount = shippingAmountFor(snapshot, rule.shipping)
   let merchandiseNet = 0n
   let merchandiseTax = 0n
   let addedTax = 0n
@@ -281,13 +355,13 @@ export function calculateOrderTotals (snapshot, policy, destination) {
       totalMinor: Number(split.total)
     }
   })
-  const shippingBase = withoutIncludedTax(rule.shipping.amountMinor, rule.shipping.tax)
+  const shippingBase = withoutIncludedTax(shippingAmount, rule.shipping.tax)
   const shipping = splitAmount(shippingBase, rule.shipping.tax)
   addedTax += shipping.added
   const total = merchandiseNet + merchandiseTax + shipping.total
   if (total > LIMIT) throw new CommerceError('order_total_too_large')
   if (charged + BigInt(shippingBase) + addedTax !== total) throw new CommerceError('invalid_totals_snapshot', 503)
-  const removed = BigInt(snapshot.subtotalMinor) - charged + BigInt(rule.shipping.amountMinor - shippingBase)
+  const removed = BigInt(snapshot.subtotalMinor) - charged + BigInt(shippingAmount - shippingBase)
   return {
     schemaVersion: 2,
     policyVersion: policy.version,
@@ -297,7 +371,7 @@ export function calculateOrderTotals (snapshot, policy, destination) {
     subtotalMinor: Number(charged),
     // Included tax taken out of catalog prices (applyChargedPrices rewrites the items).
     ...(removed > 0n
-      ? { catalogSubtotalMinor: snapshot.subtotalMinor, catalogShippingMinor: rule.shipping.amountMinor, removedTaxMinor: Number(removed) }
+      ? { catalogSubtotalMinor: snapshot.subtotalMinor, catalogShippingMinor: shippingAmount, removedTaxMinor: Number(removed) }
       : {}),
     merchandiseNetMinor: Number(merchandiseNet),
     merchandiseTaxMinor: Number(merchandiseTax),

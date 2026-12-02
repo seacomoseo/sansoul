@@ -365,6 +365,10 @@ svg { width: 20px; height: 20px; fill: currentColor; flex: none; }
 .product-picker li[aria-selected="true"] { background: hsl(var(--sui-background-color-3-hsl)); }
 .product-picker li[aria-disabled="true"] { cursor: default; }
 .product-picker .code { display: inline-block; min-width: 4.5em; margin-inline-end: 6px; font-weight: 600; }
+/* Free proforma line (14.39): no product, its own description and price. */
+.free-line { display: inline-flex; align-items: center; gap: 6px; min-width: 220px; padding: 6px 0; font-size: var(--sui-font-size-small); font-weight: 600; color: hsl(var(--sui-foreground-color-2-hsl)); }
+.free-line .ms { font-size: 18px; }
+.editor .actions .button .ms { font-size: 18px; vertical-align: -4px; margin-inline-end: 4px; }
 .table-scroll.compact { flex: none; max-height: 40vh; }
 @media (max-width: 599px) { .editor-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 899px) { .editor .totals { grid-template-columns: 1fr auto; gap: 4px 16px; } .editor .totals dd { margin: 0; } }

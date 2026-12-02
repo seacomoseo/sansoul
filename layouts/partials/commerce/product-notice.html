@@ -1,0 +1,21 @@
+{{/*
+Partial: commerce/product-notice
+Purpose: The product's own buying advice (14.39), e.g. «For schools, the pack of 3 is better»,
+  written in the CMS field `commerce_notice` (Markdown, links allowed).
+Context: page.Page of a product.
+Renders: <div class="commerce__product-notice" role="note"> under the buy box, only for an active
+  product of an enabled shop; nothing when the field is empty. The cart shows the same text under
+  that product's line (commerce/shell → products JSON `notice`).
+Side effects: None.
+*/}}
+{{- $product := . -}}
+{{- with hugo.Data.commerce -}}
+  {{- if and (eq .enabled true) (eq $product.Params.commerce_active true) $product.Params.commerce_id -}}
+    {{- with $product.Params.commerce_notice -}}
+      <div class="commerce__product-notice" role="note">
+        {{- partial "icon" (dict "icon" "info" "class" "commerce__product-notice-icon") -}}
+        <div class="commerce__product-notice-text">{{ . | markdownify }}</div>
+      </div>
+    {{- end -}}
+  {{- end -}}
+{{- end -}}

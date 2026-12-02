@@ -54,6 +54,9 @@ function parseProducts (root) {
 
 const LOCALES = ['es', 'en', 'de', 'fr', 'it', 'pt']
 
+// Sample postal code per destination (placeholder of the cart's postal field, 14.39).
+const POSTAL_EXAMPLES = { AT: '1010', BE: '1000', BG: '1000', CY: '1010', CZ: '11000', DE: '10115', DK: '1050', EE: '10111', ES: '28001', FI: '00100', FR: '75001', GR: '10431', HR: '10000', HU: '1051', IE: 'D02 X285', IT: '00184', LT: '01100', LU: '1111', LV: '1050', MT: 'VLT 1117', NL: '1012 AB', PL: '00-001', PT: '1000-001', RO: '010011', SE: '11120', SI: '1000', SK: '81101' }
+
 // Optional checkout keys: the page language for Stripe and the emails, and the
 // buyer's choices in the cart. The recovery email (14.37) is the only personal datum:
 // optional, sent only when it is a valid address (typing it is the consent, 14.38),
@@ -162,6 +165,12 @@ function makeLine (item, products, currency, template) {
     stepper.remove()
     total.remove()
   }
+
+  // The product's own advice (14.39, CMS `commerce_notice`): HTML rendered by Hugo
+  // from the merchant's Markdown, never from the visitor.
+  const notice = part('[data-line-notice]')
+  if (notice && typeof product?.notice === 'string' && product.notice.trim()) notice.querySelector('[data-line-notice-text]').innerHTML = product.notice
+  else notice?.remove()
 
   const remove = part('[data-commerce-remove]')
   remove.dataset.commerceRemove = item.id
@@ -833,6 +842,23 @@ export function initCommerce () {
     if (value && !validRecovery(value)) showRecoveryError(true)
   })
 
+  // Postal codes with letters (Netherlands, Ireland, Malta) need the full keyboard.
+  const postalKeyboard = form => {
+    const country = form?.querySelector('[data-commerce-country]')?.value || ''
+    const postal = form?.querySelector('[data-commerce-postal]')
+    if (!postal) return
+    postal.inputMode = ['IE', 'MT', 'NL'].includes(country) ? 'text' : 'numeric'
+    postal.placeholder = POSTAL_EXAMPLES[country] || postal.dataset.placeholder || postal.placeholder
+  }
+  commerceNodes('[data-commerce-destination]').forEach(form => {
+    const postal = form.querySelector('[data-commerce-postal]')
+    if (postal) postal.dataset.placeholder = postal.placeholder
+    postalKeyboard(form)
+  })
+  document.addEventListener('change', event => {
+    if (event.target instanceof HTMLSelectElement && event.target.matches('[data-commerce-country]')) postalKeyboard(event.target.form)
+  })
+
   document.addEventListener('change', event => {
     const postal = event.target instanceof HTMLInputElement && event.target.matches('[data-commerce-postal]') ? event.target : null
     if (postal?.value.trim()) requestQuote(postal.form)
@@ -909,6 +935,14 @@ export function initCommerce () {
   try {
     const names = new Intl.DisplayNames([i18n.lang || document.documentElement.lang || 'es'], { type: 'region' })
     commerceNodes('[data-commerce-country] option').forEach(option => { option.textContent = names.of(option.value) || option.value })
+    // Many destinations (14.39): the shop's own country (totals_policy.default_country, selected
+    // by the template) first, then the others alphabetically by their localized name.
+    commerceNodes('select[data-commerce-country]').forEach(select => {
+      const selected = select.value
+      const sorted = [...select.options].sort((a, b) => (b.value === selected) - (a.value === selected) || a.textContent.localeCompare(b.textContent, i18n.lang || 'es'))
+      select.replaceChildren(...sorted)
+      select.value = selected
+    })
     commerceNodes('[data-commerce-country-name]').forEach(node => { node.textContent = names.of(node.dataset.commerceCountryName) || node.textContent })
   } catch {}
 

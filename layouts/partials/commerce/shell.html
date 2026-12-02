@@ -23,6 +23,7 @@
           "quote" (eq .Params.commerce_quote true)
           "weight" .Params.commerce_weight_kg
           "image" $thumb
+          "notice" (.Params.commerce_notice | default "" | markdownify | string)
         ) -}}
       {{- end -}}
     {{- end -}}
@@ -71,6 +72,7 @@
             </div>
           </div>
           <strong class="commerce__line-total" data-line-total></strong>
+          <div class="commerce__line-notice" data-line-notice role="note">{{ partial "icon" (dict "icon" "info" "class" "commerce__line-notice-icon") }}<div data-line-notice-text></div></div>
         </li>
       </template>
       <script type="application/json" data-commerce-products>{{ $products | jsonify | safeJS }}</script>

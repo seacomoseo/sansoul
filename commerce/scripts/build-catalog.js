@@ -5,7 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { parseDocument } from 'yaml'
 import { priceToMinor } from '../catalog.js'
 import { CHECKOUT_SHIPPING_POLICIES, CHECKOUT_TAX_POLICIES, hasCompleteCommercialApproval, isValidCheckoutLegalVersion, isValidDestinationCountries } from '../approval.js'
-import { assertTotalsPolicy } from '../totals.js'
+import { POSTAL_CODE_FORMATS, assertTotalsPolicy } from '../totals.js'
 import { compileInvoice, compileNotices, compileQuotes } from '../notices-config.js'
 import { readProject } from '../../scripts/project.js'
 import { encodeQr } from '../qr.js'
@@ -165,10 +165,11 @@ function readCommerceConfig (root) {
   }
 }
 
-const POLICY_KEYS = ['version', 'destinations']
+const POLICY_KEYS = ['version', 'destinations', 'default_country']
 const DESTINATION_KEYS = ['tax', 'shipping', 'excluded_postal_prefixes', 'tax_by_sku', 'zones']
 const ZONE_KEYS = ['name', 'postal_prefixes', 'tax', 'shipping', 'tax_by_sku']
-const SHIPPING_KEYS = ['amount', 'tax', 'max_weight_kg', 'max_units']
+const SHIPPING_KEYS = ['amount', 'tax', 'max_weight_kg', 'max_units', 'weight_tiers']
+const WEIGHT_TIER_KEYS = ['up_to_kg', 'amount']
 
 function plainObject (value) {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -197,7 +198,16 @@ function compileTax (tax) {
 
 function compileShipping (source, minorUnit, error) {
   if (!plainObject(source) || Object.keys(source).some(key => !SHIPPING_KEYS.includes(key))) throw new Error(error)
-  const shipping = { amountMinor: decimal(source.amount, minorUnit, error), tax: compileTax(source.tax) }
+  const shipping = { tax: compileTax(source.tax) }
+  // 14.39: weight tiers ({ up_to_kg, amount }, lightest first) instead of one flat amount.
+  // An empty list (the CMS saves one) means none.
+  const tiers = Array.isArray(source.weight_tiers) && source.weight_tiers.length === 0 ? undefined : source.weight_tiers
+  if (tiers !== undefined && tiers !== null) {
+    if (source.amount !== undefined || source.max_weight_kg !== undefined) throw new Error(`${error}_weight_tiers_replace_amount`)
+    if (!Array.isArray(tiers) || tiers.some(tier => !plainObject(tier) || Object.keys(tier).some(key => !WEIGHT_TIER_KEYS.includes(key)))) throw new Error(`${error}_weight_tiers`)
+    shipping.weightTiers = tiers.map(tier => ({ maxWeightGrams: decimal(tier.up_to_kg, 3, `${error}_weight_tiers`), amountMinor: decimal(tier.amount, minorUnit, `${error}_weight_tiers`) }))
+    if (shipping.weightTiers.some((tier, index) => index > 0 && tier.maxWeightGrams <= shipping.weightTiers[index - 1].maxWeightGrams)) throw new Error(`${error}_weight_tiers_order`)
+  } else shipping.amountMinor = decimal(source.amount, minorUnit, error)
   if (source.max_weight_kg !== undefined) shipping.maxWeightGrams = decimal(source.max_weight_kg, 3, error)
   if (source.max_units !== undefined) shipping.maxUnits = source.max_units
   return shipping
@@ -232,6 +242,8 @@ function compileTotalsPolicy (config, currency, minorUnit) {
   const destinations = {}
   for (const [country, rule] of Object.entries(source.destinations)) {
     if (!plainObject(rule) || Object.keys(rule).some(key => !DESTINATION_KEYS.includes(key))) throw new Error(error)
+    // A country is sellable only with a known postal-code format (the 27 EU countries since 14.39).
+    if (!Object.hasOwn(POSTAL_CODE_FORMATS, country)) throw new Error(`${error}_country_not_supported_${country}`)
     const shipping = compileShipping(rule.shipping, minorUnit, error)
     const compiled = { tax: compileTax(rule.tax), shipping, excludedPostalPrefixes: rule.excluded_postal_prefixes ?? [] }
     if (rule.tax_by_sku !== undefined) compiled.taxBySku = compileTaxBySku(rule.tax_by_sku, error)
@@ -239,6 +251,8 @@ function compileTotalsPolicy (config, currency, minorUnit) {
     if (rule.zones !== undefined && rule.zones !== null && !(Array.isArray(rule.zones) && rule.zones.length === 0)) compiled.zones = compileZones(rule.zones, minorUnit, error)
     destinations[country] = compiled
   }
+  // 14.39: the country the cart offers first (the storefront template reads it; not compiled).
+  if (source.default_country !== undefined && source.default_country !== null && !Object.hasOwn(destinations, source.default_country)) throw new Error(`${error}_default_country`)
   const policy = { schemaVersion: 2, version: source.version, currency, minorUnit, destinations }
   try {
     return assertTotalsPolicy(policy)

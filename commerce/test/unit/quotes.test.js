@@ -428,3 +428,56 @@ test('orders list scope (14.36): paid orders by default in the panel, unfinished
   assert.equal((await list('')).length, 5)
   assert.equal((await admin(env, catalog, 'orders?scope=nope')).status, 400)
 })
+
+test('proforma with free lines only (14.39): save, PDF, send, transfer and invoice keep each concept and its VAT', async () => {
+  const { db, sqlite } = database()
+  const catalog = catalogFor({ transfer: true })
+  const mail = gmail()
+  const realFetch = globalThis.fetch
+  globalThis.fetch = mail.fetch
+  try {
+    const env = environment(db, { COMMERCE_TEST_FIXTURE: 'off' })
+    const free = {
+      customer: { name: 'Museo Ficticio', email: 'museo@example.invalid', country: 'ES', postal_code: '30140', line1: 'Calle 1', locality: 'Santomera', region: 'MU' },
+      lines: [
+        { product_id: null, description: 'Modificación de modelos', quantity: 3, unit_minor: 4500 },
+        { description: 'Coste de estudio', quantity: 1, unit_minor: 12100 }
+      ],
+      shipping_minor: 0,
+      tax: 'standard',
+      invoice_requested: true
+    }
+    const created = await admin(env, catalog, 'quotes', { method: 'POST', body: free })
+    assert.equal(created.status, 201)
+    const { quote } = await created.json()
+    assert.equal(quote.total_minor, 3 * 4500 + 12100)
+    assert.deepEqual(quote.data.lines.map(line => [line.productId, line.description, line.quantity, line.unitMinor, line.taxMinor]), [[null, 'Modificación de modelos', 3, 4500, 2343], [null, 'Coste de estudio', 1, 12100, 2100]])
+
+    const pdfText = Buffer.from(await (await admin(env, catalog, `quotes/${quote.id}/proforma.pdf`)).arrayBuffer()).toString('latin1')
+    assert.match(pdfText, /Modificaci\S* de modelos/)
+    assert.match(pdfText, /Coste de estudio/)
+    assert.equal((await admin(env, catalog, `quotes/${quote.id}/send`, { method: 'POST' })).status, 200)
+    assert.match(decode(mail.sent[0]).text, /Coste de estudio/)
+
+    // Exempt proforma: free lines stay as typed (no catalog price to convert).
+    const exemptQuote = (await (await admin(env, catalog, 'quotes', { method: 'POST', body: { ...free, id: quote.id, tax: 'exempt' } })).json()).quote
+    assert.equal(exemptQuote.total_minor, 3 * 4500 + 12100)
+    assert.equal(exemptQuote.data.taxMinor, 0)
+    await admin(env, catalog, 'quotes', { method: 'POST', body: { ...free, id: quote.id } })
+
+    const transfer = await admin(env, catalog, `quotes/${quote.id}/transfer`, { method: 'POST' })
+    assert.equal(transfer.status, 200)
+    const order = sqlite.prepare('SELECT * FROM orders WHERE id = ?').get((await transfer.json()).order_id)
+    assert.equal(order.payment_status, 'paid')
+    assert.equal(order.amount_total_minor, 25600)
+    const details = sqlite.prepare('SELECT * FROM order_delivery_details WHERE order_id = ?').get(order.id)
+    const invoice = buildInvoiceData({ order, details, config: INVOICE, issuedAt: 1790000000 })
+    // Free lines keep their own text, not the catalog label «Venta material 3D (…)».
+    assert.deepEqual(invoice.lines.map(line => [line.description, line.quantity, line.totalMinor, line.taxMode]), [['Modificación de modelos', 3, 13500, 'inclusive'], ['Coste de estudio', 1, 12100, 'inclusive']])
+    assert.deepEqual(invoice.taxes, [{ mode: 'inclusive', rateBps: 2100, baseMinor: 21157, taxMinor: 4443 }])
+    const invoicePdf = Buffer.from(renderInvoicePdf({ kind: 'invoice', series: 'WEB-2026', number: 1, issued_at: 1790000000, data_json: JSON.stringify(invoice) })).toString('latin1')
+    assert.match(invoicePdf, /Coste de estudio/)
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})

@@ -17,7 +17,7 @@ import { applyPaymentState, expirePendingCheckouts, paymentStatements, persistCh
 import { createPaymentProvider } from './provider.js'
 import { buyerStatusCookie, resolveBuyerStatusCapability } from './status.js'
 import { CHECKOUT_RECOVERY_TTL_SECONDS, STRIPE_IDEMPOTENCY_RETRY_TTL_SECONDS } from './expiry.js'
-import { POSTAL_CODE_FORMATS, normalizePostalCode } from './totals.js'
+import { QUOTE_POSTAL_COUNTRIES, normalizePostalCode } from './totals.js'
 import { countryName, displayDate, formatMoney, groupTaxes, labelsFor, localDate, regionName, renderDocumentPdf } from './invoice.js'
 import { createGmailProvider } from '../forms/providers/gmail.js'
 import { validAddress } from '../forms/mime.js'
@@ -386,7 +386,7 @@ export function quoteTotals (data) {
     policyVersion: 'quote',
     // Card payments ship to the quoted country; a country without a known postal
     // format accepts any code (the merchant priced that destination herself).
-    destination: { country, excludedPostalPrefixes: [], ...(Object.hasOwn(POSTAL_CODE_FORMATS, country) ? {} : { anyPostalCode: true }) },
+    destination: { country, excludedPostalPrefixes: [], ...(QUOTE_POSTAL_COUNTRIES.includes(country) ? {} : { anyPostalCode: true }) },
     currency: data.currency,
     minorUnit: data.minorUnit,
     subtotalMinor: data.subtotalMinor,
@@ -774,7 +774,7 @@ async function markTransfer (db, env, catalog, row, now) {
   const data = JSON.parse(row.data_json)
   const c = data.customer
   requireComplete(data, 'transfer', catalog)
-  if (c.postalCode && Object.hasOwn(POSTAL_CODE_FORMATS, c.country) && !normalizePostalCode(c.country, c.postalCode)) throw invalid('invalid_postal_code', 'customer.postal_code', 409)
+  if (c.postalCode && QUOTE_POSTAL_COUNTRIES.includes(c.country) && !normalizePostalCode(c.country, c.postalCode)) throw invalid('invalid_postal_code', 'customer.postal_code', 409)
   const orderId = crypto.randomUUID()
   const key = `quote-${orderId}`
   const t = labelsFor(data.language)

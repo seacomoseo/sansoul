@@ -35,7 +35,11 @@ const TEXT = {
     addressHint: 'La dirección completa solo hace falta para marcar un pago por transferencia: con tarjeta la pide Stripe.',
     lines: 'Líneas',
     product: 'Producto',
-    other: 'Otro concepto',
+    other: 'Concepto libre (sin producto)',
+    freeLine: 'Concepto libre',
+    freePlaceholder: 'p. ej. Modificación de modelos',
+    addFree: 'Añadir concepto libre',
+    freeHint: 'Concepto libre: un servicio o trabajo que no está en el catálogo (estudio, diseño, modificación de modelos…). Escribe el concepto, la cantidad y el precio; lleva el IVA que elijas abajo para toda la proforma.',
     searchProduct: 'Buscar por nombre o código',
     noMatches: 'Ningún producto coincide.',
     sortProducts: 'Ordenar productos',
@@ -51,7 +55,7 @@ const TEXT = {
     amount: 'Importe',
     totalWeight: 'Peso total',
     weightMissing: n => `sin contar ${n} ${n === 1 ? 'línea' : 'líneas'} sin peso`,
-    addLine: 'Añadir línea',
+    addLine: 'Añadir producto',
     removeLine: 'Quitar línea',
     shipping: 'Portes',
     discount: 'Descuento',
@@ -61,7 +65,7 @@ const TEXT = {
     taxStandard: rate => `IVA ${rate} %`,
     taxExempt: 'Exento de IVA',
     exemptHint: 'Canarias, Ceuta, Melilla y fuera de la UE suelen ir sin IVA. Confírmalo con tu asesoría.',
-    exemptNetHint: rate => `Sin IVA, los productos del catálogo pasan a su precio sin el ${rate} % (22,90 € → 18,93 €); portes y descuento van tal cual los escribas.`,
+    exemptNetHint: rate => `Sin IVA, los productos del catálogo pasan a su precio sin el ${rate} % (22,90 € → 18,93 €); portes, conceptos libres y descuento van tal cual los escribas.`,
     delivery: 'Plazo de envío',
     deliveryPlaceholder: 'p. ej. 7-10 días laborables',
     validity: 'Validez (días)',
@@ -139,7 +143,11 @@ const TEXT = {
     addressHint: 'The full address is only needed to mark a bank transfer: card payments collect it on Stripe.',
     lines: 'Lines',
     product: 'Product',
-    other: 'Other item',
+    other: 'Free item (no product)',
+    freeLine: 'Free item',
+    freePlaceholder: 'e.g. Model changes',
+    addFree: 'Add free item',
+    freeHint: 'Free item: a service or job that is not in the catalog (study, design, model changes…). Type the description, quantity and price; it takes the VAT chosen below for the whole pro forma.',
     searchProduct: 'Search by name or code',
     noMatches: 'No product matches.',
     sortProducts: 'Sort products',
@@ -155,7 +163,7 @@ const TEXT = {
     amount: 'Amount',
     totalWeight: 'Total weight',
     weightMissing: n => `not counting ${n} ${n === 1 ? 'line' : 'lines'} without weight`,
-    addLine: 'Add line',
+    addLine: 'Add product',
     removeLine: 'Remove line',
     shipping: 'Shipping',
     discount: 'Discount',
@@ -165,7 +173,7 @@ const TEXT = {
     taxStandard: rate => `VAT ${rate} %`,
     taxExempt: 'VAT exempt',
     exemptHint: 'Canary Islands, Ceuta, Melilla and outside the EU usually go without VAT. Check with your accountant.',
-    exemptNetHint: rate => `Without VAT, catalog products take their price without the ${rate} % (22.90 € → 18.93 €); shipping and discount stay as you type them.`,
+    exemptNetHint: rate => `Without VAT, catalog products take their price without the ${rate} % (22.90 € → 18.93 €); shipping, free items and discount stay as you type them.`,
     delivery: 'Delivery time',
     deliveryPlaceholder: 'e.g. 7-10 working days',
     validity: 'Valid for (days)',
@@ -691,9 +699,30 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
       try { localStorage.setItem(SORT_KEY, tab.sort) } catch {}
     }
     const sortSelect = h('select', { class: 'select', onchange: chooseSort }, sortModes.map(([mode, label]) => h('option', { value: mode, selected: mode === tab.sort }, label)))
-    function addLine (line) {
+    // A free line (14.39) has no product: its own description, quantity and price. Lines
+    // saved without a product but with a description open as free lines too.
+    function freeCell () {
+      return { node: h('span', { class: 'free-line' }, h('span', { class: 'ms', 'aria-hidden': 'true' }, 'edit_note'), T.freeLine), value: '', input: null }
+    }
+    function addLine (line, { free = !line.product_id && Boolean(line.description) } = {}) {
       const row = {
-        product: productPicker({
+        description: input(line.description, { maxlength: '200', ...(free ? { placeholder: T.freePlaceholder } : {}) }),
+        quantity: input(String(line.quantity), { type: 'number', min: '1', max: '999', class: 'input small-number' }),
+        unit: input(formatInput(line.unit_minor, unit, lang), { inputmode: 'decimal', class: 'input money' }),
+        amount: h('td', { class: 'nowrap amount' }),
+        packaging: h('span', { class: 'packaging muted small' })
+      }
+      const productCell = h('td', {})
+      const makeFree = () => {
+        row.product = freeCell()
+        row.product.input = row.description
+        row.description.placeholder = T.freePlaceholder
+        productCell.replaceChildren(row.product.node)
+        row.node?.classList.add('is-free')
+      }
+      if (free) makeFree()
+      else {
+        row.product = productPicker({
           products: sortedProducts,
           selected: line.product_id,
           disabled: locked,
@@ -701,20 +730,21 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
             if (product) {
               row.description.value = product.name
               if (product.price_minor !== null) row.unit.value = formatInput(catalogPrice(product, inputs.tax.value, setup), unit, lang)
+            } else {
+              // «Free item» in the list turns the row into a free line.
+              makeFree()
+              setTimeout(() => row.description.focus())
             }
             update()
           }
-        }),
-        description: input(line.description, { maxlength: '200' }),
-        quantity: input(String(line.quantity), { type: 'number', min: '1', max: '999', class: 'input small-number' }),
-        unit: input(formatInput(line.unit_minor, unit, lang), { inputmode: 'decimal', class: 'input money' }),
-        amount: h('td', { class: 'nowrap amount' }),
-        packaging: h('span', { class: 'packaging muted small' })
+        })
+        productCell.append(row.product.node)
       }
       const remove = h('button', { class: 'button icon-button', type: 'button', title: T.removeLine, 'aria-label': T.removeLine, disabled: locked, onclick: () => { lineRows.splice(lineRows.indexOf(row), 1); row.node.remove(); update() } }, h('span', { class: 'ms', 'aria-hidden': 'true' }, 'delete'))
-      row.node = h('tr', {}, h('td', {}, row.product.node), h('td', {}, row.description, row.packaging), h('td', {}, row.quantity), h('td', {}, row.unit), row.amount, h('td', {}, remove))
+      row.node = h('tr', { class: free ? 'is-free' : '' }, productCell, h('td', {}, row.description, row.packaging), h('td', {}, row.quantity), h('td', {}, row.unit), row.amount, h('td', {}, remove))
       lineRows.push(row)
       linesBody.append(row.node)
+      return row
     }
     draft.lines.forEach(addLine)
     // Switching VAT re-prices catalog lines that still show the catalog price.
@@ -885,7 +915,10 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
       h('div', { class: 'table-scroll editor-lines' }, h('table', { class: 'data-table' },
         h('thead', {}, h('tr', {}, [T.product, T.description, T.quantity, T.unit, T.amount, ''].map(label => h('th', {}, label)))), linesBody)),
       weightNode,
-      locked ? null : h('div', { class: 'actions' }, h('button', { class: 'button', type: 'button', onclick: () => { addLine({ product_id: '', description: '', quantity: 1, unit_minor: 0 }); update() } }, T.addLine)),
+      locked ? null : h('div', { class: 'actions' },
+        h('button', { class: 'button', type: 'button', onclick: () => { const row = addLine({ product_id: '', description: '', quantity: 1, unit_minor: 0 }); update(); row.product.input?.focus() } }, h('span', { class: 'ms', 'aria-hidden': 'true' }, 'add_shopping_cart'), T.addLine),
+        h('button', { class: 'button', type: 'button', onclick: () => { const row = addLine({ product_id: '', description: '', quantity: 1, unit_minor: null }, { free: true }); update(); row.description.focus() } }, h('span', { class: 'ms', 'aria-hidden': 'true' }, 'edit_note'), T.addFree)),
+      locked ? null : h('p', { class: 'muted small' }, T.freeHint),
       h('div', { class: 'editor-grid' },
         labelled(T.shipping, inputs.shipping), labelled(T.tax, inputs.tax),
         labelled(T.discount, h('span', { class: 'inline' }, inputs.discountType, inputs.discountValue)), labelled(T.validity, inputs.validity),

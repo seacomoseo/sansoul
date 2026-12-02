@@ -1691,4 +1691,6 @@ page_commerce_weight_kg: Packed weight (kg)
 page_commerce_weight_kg_hint: Weight of the product packed to ship on its own. If missing, orders go to quote when shipping has a weight limit.
 page_commerce_dimensions_cm: Box size (cm)
 page_commerce_dimensions_cm_hint: Length × width × height of the packed product, for example 31 × 22 × 15. Only you see it, in quote request notices, Orders and pro formas, to pack and work out shipping.
+page_commerce_notice: Purchase notice
+page_commerce_notice_hint: "Optional. Short advice shown next to the buy button and in the cart under this product, e.g. «For schools, the [pack of 3](/product/pack/) is better». Bold and links allowed."
 page_commerce_quote_hint: Shows a quote request instead of adding this product to the cart.

@@ -1,5 +1,8 @@
 {{- $countries := slice -}}
-{{- with hugo.Data.commerce -}}{{- with .totals_policy -}}{{- range $code, $_ := .destinations -}}{{- $countries = $countries | append $code -}}{{- end -}}{{- end -}}{{- end -}}
+{{- $default := "" -}}
+{{- with hugo.Data.commerce -}}{{- with .totals_policy -}}{{- range $code, $_ := .destinations -}}{{- $countries = $countries | append $code -}}{{- end -}}{{- $default = .default_country | default "" -}}{{- end -}}{{- end -}}
+{{- /* 14.39: `totals_policy.default_country` is offered first; commerce.js sorts the rest by name. */ -}}
+{{- if and $countries (not (in $countries $default)) }}{{ $default = index $countries 0 }}{{ end -}}
 {{- if $countries -}}
 <form class="commerce__destination" data-commerce-destination novalidate>
   <p class="commerce__label">{{ partial "icon" (dict "icon" "local_shipping") }}<span>{{ i18n "commerce_destination" }}{{ if eq (len $countries) 1 }} · <span data-commerce-country-name="{{ index $countries 0 }}">{{ index $countries 0 }}</span>{{ end }}</span></p>
@@ -9,7 +12,7 @@
     {{- else }}
     <label class="commerce__field commerce__field--country"><span>{{ i18n "commerce_country" }}</span>
       <span class="commerce__control"><select data-commerce-country autocomplete="shipping country">
-        {{- range $countries }}<option value="{{ . }}">{{ . }}</option>{{ end -}}
+        {{- range $countries }}<option value="{{ . }}"{{ if eq . $default }} selected{{ end }}>{{ . }}</option>{{ end -}}
       </select></span>
     </label>
     {{- end }}

@@ -39,6 +39,7 @@ const TEXT = Object.freeze({
     postal: (code, country) => `Código postal ${code} (${country}) fuera de la tarifa de envío fija`,
     tooManyUnits: (units, max) => `${units} unidades (envío fijo hasta ${max})`,
     tooHeavy: (weight, max) => `Peso total ${weight} (envío fijo hasta ${max})`,
+    tooHeavyTiers: (weight, max) => `Peso total ${weight} (la tarifa de envío por peso llega hasta ${max})`,
     weightUnknown: names => `Sin peso registrado: ${names}`,
     none: 'Ninguno según la tarifa: lo pide el cliente'
   },
@@ -66,6 +67,7 @@ const TEXT = Object.freeze({
     postal: (code, country) => `Postal code ${code} (${country}) outside the flat shipping rate`,
     tooManyUnits: (units, max) => `${units} units (flat shipping up to ${max})`,
     tooHeavy: (weight, max) => `Total weight ${weight} (flat shipping up to ${max})`,
+    tooHeavyTiers: (weight, max) => `Total weight ${weight} (weight-based shipping goes up to ${max})`,
     weightUnknown: names => `No weight recorded: ${names}`,
     none: 'None by the rates: the customer asked for it'
   }
@@ -141,11 +143,14 @@ function quoteReasons ({ policy, lines, cart, text, language }) {
   const priced = lines.filter(line => line.product)
   const units = priced.reduce((total, line) => total + line.quantity, 0)
   if (Number.isSafeInteger(shipping.maxUnits) && units > shipping.maxUnits) reasons.push(text.tooManyUnits(units, shipping.maxUnits))
-  if (Number.isSafeInteger(shipping.maxWeightGrams)) {
+  // Weight tiers (14.39) price up to the last tier's limit.
+  const tiered = Array.isArray(shipping.weightTiers) && shipping.weightTiers.length > 0
+  const weightLimit = tiered ? shipping.weightTiers[shipping.weightTiers.length - 1].maxWeightGrams : shipping.maxWeightGrams
+  if (Number.isSafeInteger(weightLimit)) {
     const unknown = priced.filter(line => !Number.isSafeInteger(line.weightGrams))
     const grams = priced.reduce((total, line) => total + (line.weightGrams || 0) * line.quantity, 0)
     if (unknown.length) reasons.push(text.weightUnknown(unknown.map(line => line.name).join(', ')))
-    else if (grams > shipping.maxWeightGrams) reasons.push(text.tooHeavy(formatWeight(grams, language), formatWeight(shipping.maxWeightGrams, language)))
+    else if (grams > weightLimit) reasons.push((tiered ? text.tooHeavyTiers : text.tooHeavy)(formatWeight(grams, language), formatWeight(weightLimit, language)))
   }
   return reasons.length ? reasons : [text.none]
 }

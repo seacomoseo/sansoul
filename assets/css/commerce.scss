@@ -366,8 +366,8 @@ html:has(.commerce__drawer[open]) {
     display: grid;
     grid-column: auto;
     grid-template-columns: 4.5rem minmax(0, 1fr) auto;
-    grid-template-areas: "thumb name total" "thumb unit unit" "thumb actions actions";
-    grid-template-rows: auto auto 1fr;
+    grid-template-areas: "thumb name total" "thumb unit unit" "thumb actions actions" "notice notice notice";
+    grid-template-rows: auto auto 1fr auto;
     align-items: start;
     gap: 0 1rem;
     margin: 0;
@@ -992,6 +992,48 @@ html:has(.commerce__drawer[open]) {
   &.commerce__quote {
     margin: 0;
   }
+}
+
+// Product advice (14.39, CMS `commerce_notice`): a quiet aside under the buy box and
+// under that product's cart line, so it informs schools without blocking a single buyer.
+.commerce__product-notice,
+.commerce__line-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: .5rem;
+  @include c-corners;
+  background-color: var(--c-soft);
+  line-height: 1.45;
+  p {
+    margin: 0;
+  }
+  p + p {
+    margin-top: .375rem;
+  }
+  a {
+    font-weight: 600;
+  }
+}
+
+.commerce__product-notice {
+  max-width: 40rem;
+  margin: .75rem 0 .5rem;
+  padding: .75rem .875rem;
+  font-size: .9375rem;
+}
+
+.commerce__line-notice {
+  grid-area: notice;
+  margin-top: .75rem;
+  padding: .5rem .75rem;
+  font-size: .8125rem;
+}
+
+.commerce__product-notice-icon,
+.commerce__line-notice-icon {
+  flex: none;
+  margin-top: .1em;
+  color: $main;
 }
 
 .commerce__note--product {

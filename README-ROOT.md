@@ -813,7 +813,7 @@ quotes:                      # opcional: sin la clave, valores por defecto
 
 Cómo funciona:
 
-- **Preparar**: «Preparar proforma» abre el editor con el cliente (nombre, correo, teléfono, país y código postal de la solicitud) y las líneas del carrito (por referencia, con el precio del catálogo; se pueden cambiar, quitar o añadir conceptos libres). La tienda añade portes, descuento (importe o porcentaje, sobre los productos), IVA de la tienda o exento (el editor propone exento para Canarias, Ceuta, Melilla y fuera de la UE; la nota es `invoice.exempt_note`), plazo de envío, nota y validez. Un solo tipo de IVA por proforma. El Worker recalcula los totales al guardar. El producto de cada línea se elige con un buscador por nombre o código (muestra `commerce_code`, o el SKU si no hay) y se puede ordenar por nombre, por el orden del catálogo (el `weight` de la ficha) o por código.
+- **Preparar**: «Preparar proforma» abre el editor con el cliente (nombre, correo, teléfono, país y código postal de la solicitud) y las líneas del carrito (por referencia, con el precio del catálogo; se pueden cambiar o quitar). «Añadir producto» añade una línea del catálogo y «Añadir concepto libre» (14.39) una línea sin producto, con concepto, cantidad y precio propios (estudio, diseño, modificación de modelos…), que lleva el IVA de la proforma y sale en el PDF y en la factura con su texto. La tienda añade portes, descuento (importe o porcentaje, sobre los productos), IVA de la tienda o exento (el editor propone exento para Canarias, Ceuta, Melilla y fuera de la UE; la nota es `invoice.exempt_note`), plazo de envío, nota y validez. Un solo tipo de IVA por proforma. El Worker recalcula los totales al guardar. El producto de cada línea se elige con un buscador por nombre o código (muestra `commerce_code`, o el SKU si no hay) y se puede ordenar por nombre, por el orden del catálogo (el `weight` de la ficha) o por código.
 - **Borrador a medias** (14.36): «Guardar» acepta cualquier dato vacío (solo el nombre, sin correo, sin líneas o con cantidad 0). Enviar, ver el PDF y marcar la transferencia exigen nombre, correo válido y al menos una línea con concepto y cantidad (la transferencia, también dirección, localidad y código postal). Si falta algo, el Worker responde `409 {"error": "quote_incomplete", "fields": ["customer.email", "lines.0.description"]}` y el editor marca y nombra esos campos; un valor mal escrito responde `400` con su campo (p. ej. `invalid_quote_amount` y `shipping_minor`).
 - **Enviar**: PDF «FACTURA PROFORMA» con numeración propia por año (`P-2026-0001`, nunca la serie fiscal) y correo desde la cuenta de `COMMERCE_NOTIFY_ACCOUNT` (o la de formularios), con el titular como remitente y `Reply-To` a `COMMERCE_NOTIFY_TO`. Cada envío genera un enlace nuevo y los anteriores dejan de servir; editar una proforma enviada la devuelve a borrador.
 - **Tarjeta**: el botón del correo abre `/api/commerce/quote/<token>`, una página del Worker con el resumen y el botón de pago (los escáneres de enlaces del correo solo hacen GET y no crean pagos). El botón crea en ese momento una sesión de Stripe Checkout por el importe exacto (una línea «Presupuesto P-…», dirección de envío limitada al país de la proforma). Necesita los cobros abiertos (las mismas puertas que el carrito); si están cerrados, el correo sale sin botón y el panel lo avisa. El pago es un pedido normal: webhook, factura en la serie de la tienda, avisos, confirmación al comprador y panel. La proforma pasa a «Pagada».
@@ -926,6 +926,31 @@ totals_policy:
           # tax_by_sku y max_units/max_weight_kg en shipping, como en el destino
 ```
 
+**Tramos de peso (`weight_tiers`, 14.39).** En lugar de `amount`, el `shipping` de un destino o de una zona puede llevar
+tramos por peso embalado del pedido (suma de `commerce_weight_kg` × cantidad), de menor a mayor; el límite es inclusivo:
+
+```yaml
+          shipping:
+            tax: { mode: exempt }
+            weight_tiers:
+              - { up_to_kg: 2, amount: 13 }    # hasta 2 kg
+              - { up_to_kg: 5, amount: 37 }    # de más de 2 a 5 kg
+              - { up_to_kg: 10, amount: 46 }   # de más de 5 a 10 kg; por encima, presupuesto
+```
+
+Por encima del último tramo, o si algún producto no tiene peso, el pago se bloquea con `shipping_quote_required` y el
+carrito ofrece «Solicitar presupuesto» (el aviso de la solicitud dice el peso y hasta dónde llega la tarifa). No se
+combina con `amount` ni con `max_weight_kg`; sí con `max_units`. Hasta 20 tramos.
+
+**Países (14.39).** Se puede vender a los 27 países de la UE (AT, BE, BG, CY, CZ, DE, DK, EE, ES, FI, FR, GR, HR, HU, IE,
+IT, LT, LU, LV, MT, NL, PL, PT, RO, SE, SI, SK): cada uno tiene su formato de código postal (normalizado sin espacios ni
+guiones, en mayúsculas y sin prefijo de país: `LV-1050` → `1050`, `1012 ab` → `1012AB`), que el carrito, la
+cotización y el webhook comprueban igual. Stripe solo deja escribir una dirección del país cotizado. Para repetir la
+misma regla, ancla YAML (`FR: &ue` y `DE: *ue`). `totals_policy.default_country` fija el país que el carrito propone;
+el resto aparece por orden alfabético de su nombre en el idioma de la página, y el campo del código postal pasa a
+teclado completo en Irlanda, Malta y Países Bajos. Un país sin formato conocido (Reino Unido, Suiza, Noruega…) no
+se puede poner en `destinations`: va a presupuesto.
+
 Reglas: los prefijos de dos zonas no pueden solaparse ni caer dentro de un prefijo excluido (sí se puede excluir un prefijo más largo dentro de una zona). Fuera de las zonas se aplica la regla del país, y el pedido guarda como excluidos los prefijos de todas las zonas; dentro de una zona, el pedido guarda sus prefijos como obligatorios. Así el webhook comprueba que el código postal de la dirección de Stripe cae donde se cotizó; si no, el pedido queda en revisión (`payment.destination_review`), igual que un destino excluido. El pedido guarda los precios cobrados (`unitAmountMinor`) y el de catálogo (`catalogUnitAmountMinor`); la factura y los avisos usan los cobrados y, con líneas exentas, imprimen `invoice.exempt_note`. El carrito muestra el subtotal de catálogo, la fila «IVA descontado» y el total. En las proformas, «Exento de IVA» con una tienda de IVA incluido pone a los productos del catálogo su precio sin IVA (portes y descuento van como se escriban).
 
 El generador usa un parser YAML completo para `data/commerce.yml` y el front matter de productos: errores, claves duplicadas y tipos incorrectos detienen el build. Con comercio activo, cada producto necesita `commerce_id` estable, `sku` único en mayúsculas y `commerce_active` booleano; no se inventan ni corrigen identificadores. Los precios se convierten a céntimos desde su texto decimal exacto.
@@ -937,7 +962,10 @@ un panel de carrito compartido. El CMS ES/EN añade `commerce_id`, `sku`,
 `commerce_active` y `commerce_quote` opcionales (`required: false`); el build exige
 los datos válidos cuando se activa comercio. `commerce_quote: true` sustituye la
 compra por un enlace «Solicitar presupuesto» a `contact_url` de
-`data/commerce_quote.yml` (por defecto `/#contacto`), sin inventar un precio. El carrito guarda solo
+`data/commerce_quote.yml` (por defecto `/#contacto`), sin inventar un precio. `commerce_notice` (14.39, campo
+«Aviso de compra», opcional y traducible, markdown con negrita y enlaces) es un consejo de compra de ese producto
+(«Para institutos te conviene el pack de 3»): sale en un recuadro discreto bajo el botón de compra y, en el carrito,
+bajo la línea del producto. El carrito guarda solo
 UUID/cantidad, nunca datos de entrega; sus importes son informativos y el backend
 vuelve a validar el catálogo autorizado. Subtotal no equivale a total aprobado.
 
