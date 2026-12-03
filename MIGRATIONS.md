@@ -42,6 +42,38 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.40.0 — 2026-12-03 — Hero sin margen negativo, menú outline, estrellas, figuras flotantes y avisos de restos antiguos
+
+**Impacto:** todos los proyectos (cambio visual en el hero). El resto son correcciones que permiten quitar CSS propio.
+
+- **Hero.** El hero ya no sube con un margen negativo. Antes, sin menú o con menú transparente sin logo, el relleno
+  extra (`--pt-extra`, 2em ≈ 36 px) se anulaba con un margen igual y el contenido quedaba 2em más arriba que en el
+  tema anterior. Ahora el hero baja esos 2em (el contenido centrado, la mitad). **Acción:** quitar del
+  `assets/_custom.scss` el parche `.section--hero { margin-top: 0 }` si existe y revisar la cabecera de la home.
+- **Menú con botones outline** (`styles.btns.outline: true`): el elemento activo del menú usaba el color del fondo
+  (blanco sobre menú blanco). Ahora usa el de contraste. **Acción:** quitar parches como
+  `.menu.bg-white .menu__btn { --active: … }`.
+- **Estrellas de reseñas** siempre rellenas, aunque `icons.fill` sea `false`. **Acción:** quitar parches de
+  `.review__star { font-variation-settings: "FILL" 1 … }`.
+- **Figuras flotantes** (`![float]`, `![float-right]` en Markdown): el texto ya rodea la foto en escritorio (el
+  envoltorio `.img` era un contexto de formato y contenía el flotante). **Acción:** quitar parches con
+  `.md__fig--float .img { display: contents }`.
+- **SVG servidos como `<img>`** (los del mapa de SVG, `svg-src`): ya no colapsan a 0 px dentro de cajas que se ajustan
+  al contenido (pie, columnas). **Acción:** quitar parches como `.img:has(> img) { width: 100% }`.
+- **`dots`** acepta `il` además de `icon` (el ejemplo y los datos antiguos usaban `il`).
+- **Secciones con `file:` inexistente** y sin contenido propio ya no pintan una franja vacía: se omiten con un aviso.
+- **Schema.org:** los nombres de los servicios de `org.services` salen sin HTML (`<br>`), y un servicio sin `area`
+  usa las `areas` de la organización.
+- **`do` raíz antiguo** (`./core/do $@`, que partía los argumentos con espacios, como `--project "Bravo Training"`):
+  `sh do root-docs` (y por tanto `sh do update`) lo sustituye por el envoltorio universal.
+- **Restos de temas antiguos:** `sh do check` y el final de `sh do update` avisan (sin cambiar nada) de horarios
+  (`days`/`hours`) caídos en `links`, enlaces `type: br`, `menu_button` y selectores del tema viejo en
+  `assets/_custom.scss` (`.section__icon`, `#principal`, `.column`, `.image__inner`…).
+
+**Automatización:** ninguna salvo el `do` raíz.
+**Validación:** la cabecera de la home queda donde estaba en el tema anterior; el menú activo, las estrellas, las
+figuras flotantes y los SVG del pie se ven sin el CSS propio retirado; `sh do check` no muestra avisos de restos.
+
 ## 14.39.0 — 2026-12-02 — Envío por tramos de peso, países de la UE, aviso por producto y conceptos libres
 
 **Impacto:** solo proyectos con comercio. Todo es opcional y compatible: sin las claves nuevas, nada cambia.

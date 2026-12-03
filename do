@@ -127,6 +127,9 @@ elif [ "$COMMAND" = check ]; then
   hecho "CHECK TOOLING REGRESSIONS"
   node --test "$CORE_DIR"/scripts/tests/*.test.js
 
+  hecho "CHECK LEGACY LEFTOVERS"
+  node "$CORE_DIR/scripts/legacy-check.js"
+
   sh do build
 
 # Site development with the same prebuild supervisor as CMS mode.

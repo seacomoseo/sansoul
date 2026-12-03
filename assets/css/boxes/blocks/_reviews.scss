@@ -139,6 +139,14 @@
   font-size: .875em;
   color: #f7bc33;
 }
+.review__star {
+  // Rating stars are always filled, whatever the site-wide icons.fill is.
+  font-variation-settings:
+    "FILL" 1,
+    "wght" #{variables.$icons-weight},
+    "GRAD" #{variables.$icons-grade},
+    "opsz" #{variables.$icons-optical};
+}
 .review__star--half {
   clip-path: inset(0 50% 0 0);
 }

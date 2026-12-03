@@ -98,6 +98,7 @@
 
   {{/*  Offer Catalog  */}}
   {{ $offers := dict }}
+  {{ $org_areas := .areas }}
   {{ with .services }}
     {{ $services := slice }}
     {{ range . }}
@@ -109,12 +110,17 @@
           "priceCurrency" site.Params.currency
         }}
       {{ end }}
+      {{/*  Titles may carry layout markup (<br>): schema names are plain text  */}}
+      {{ $service_name := "" }}
+      {{ with .title }}{{ $service_name = . | plainify | htmlUnescape | replaceRE `\s+` " " | strings.TrimSpace }}{{ end }}
+      {{ $service_desc := "" }}
+      {{ with .desc }}{{ $service_desc = . | plainify | htmlUnescape | strings.TrimSpace }}{{ end }}
       {{ $service  := dict
         "@type"      "Service"
         "url"         (absURL .url)
-        "name"        .title
-        "description" .desc
-        "areaServed"  .area
+        "name"        $service_name
+        "description" $service_desc
+        "areaServed"  (.area | default $org_areas)
         "offers"      $offers
       }}
       {{ $service   = partial "func/obj-truly" $service }}

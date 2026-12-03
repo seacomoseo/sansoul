@@ -2,8 +2,10 @@
 Partial: sections/merged-files
 Purpose: Merge flat concrete sections with their reusable file definitions.
 Context: Slice of section maps. Concrete values take precedence over file values.
-Returns: Effective sections without the source-only file selector.
-Side effects: None.
+Returns: Effective sections without the source-only file selector. A section
+  whose file does not exist and that has no content of its own (boxes, title,
+  md, sub) is dropped with a warning instead of rendering an empty band.
+Side effects: warnf for a missing section file.
 */}}
 {{ $sections := slice }}
 {{ range . }}
@@ -11,15 +13,22 @@ Side effects: None.
     {{ errorf "Section params was removed in SanSoul 12; run scripts/migrations/12.0.0-section-fields.js to flatten the section" }}
   {{ end }}
   {{ $section := merge . (dict "file" nil) }}
+  {{ $keep := true }}
   {{ with .file }}
     {{/*  get file  */}}
+    {{ $name := . }}
     {{ with index hugo.Data.section . }}
       {{/*  merge section params and file  */}}
       {{ $file := . }}
       {{ if ne site.Params.cms_enabled false }}{{ $file = partial "preview/annotate" (dict "value" . "path" "") }}{{ end }}
       {{ $section = merge $file $section }}
+    {{ else }}
+      {{ if not (or $section.boxes $section.title $section.md $section.sub) }}
+        {{ $keep = false }}
+        {{ warnf "SanSoul: section file %q does not exist in data/section/; the section was skipped" $name }}
+      {{ end }}
     {{ end }}
   {{ end }}
-  {{ $sections = $sections | append $section }}
+  {{ if $keep }}{{ $sections = $sections | append $section }}{{ end }}
 {{ end }}
 {{ return $sections }}

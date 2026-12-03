@@ -110,7 +110,7 @@ export function isHistoricalWrapper (source) {
   const lines = source.split(/\r?\n/).map(line => line.trim()).filter(Boolean)
   if (lines[0]?.startsWith('#!')) lines.shift()
   if (lines.length !== 1) return false
-  return /^(?:exec\s+)?sh\s+(?:\.\/)?(?:themes\/sansoul|core)\/do\s+(?:\$1|"\$1"|\$@|"\$@")\s*$/.test(lines[0])
+  return /^(?:exec\s+)?(?:sh\s+)?(?:\.\/)?(?:themes\/sansoul|core)\/do\s+(?:\$1|"\$1"|\$@|"\$@")\s*$/.test(lines[0])
 }
 
 function atomicWrite (file, source, mode) {

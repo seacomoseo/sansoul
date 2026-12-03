@@ -4,7 +4,9 @@
 Purpose: Synchronize generated root README.md, AGENTS.md and the CI workflow
 stub from the theme, and scaffold dna/_index.md when a project does not have one.
 Run from: Consumer project root through `sh do root-docs [--force]`.
-Writes: Root README.md, AGENTS.md and .github/workflows/sansoul.yml; creates
+Writes: Root README.md, AGENTS.md and .github/workflows/sansoul.yml; replaces a
+one-line historical root do wrapper (e.g. `./core/do $@`, which splits quoted
+arguments) with the universal wrapper; creates
 dna/_index.md and .node-version (read by the workflow) only when absent.
 Legacy README/AGENTS content is never copied into DNA.
 */
@@ -62,6 +64,27 @@ if (!fs.existsSync(nodeVersionFile)) {
 }
 
 for (const target of targets) syncFile(target)
+await upgradeWrapper()
+
+async function upgradeWrapper () {
+  const file = path.join(projectDir, 'do')
+  let stat
+  try { stat = fs.lstatSync(file) } catch { return }
+  // Optional: partial engine copies (tests) may not ship the migration module.
+  const migration = await import('./migrations/8.0.0-project-config.js').catch(() => null)
+  if (!migration || !stat.isFile() || !migration.isHistoricalWrapper(fs.readFileSync(file, 'utf8'))) return
+  const { universalWrapper } = migration
+  // The invoking shell may still be reading do: replace the inode, never rewrite it in place.
+  const temporary = `${file}.sansoul-${process.pid}.tmp`
+  try {
+    fs.writeFileSync(temporary, universalWrapper, { flag: 'wx', mode: stat.mode & 0o777 })
+    fs.chmodSync(temporary, stat.mode & 0o777)
+    fs.renameSync(temporary, file)
+  } finally {
+    fs.rmSync(temporary, { force: true })
+  }
+  console.log('Updated the root do wrapper: quoted arguments now reach the engine intact.')
+}
 
 function syncFile ({ file, template = file, replacements }) {
   const target = path.join(projectDir, file)

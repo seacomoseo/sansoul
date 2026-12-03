@@ -149,6 +149,8 @@ async function main () {
 
   console.log('\nBuilding the updated consumer project…')
   run('sh', ['do', 'hugo'], projectDir)
+  const legacyCheck = path.join(engineRoot, 'scripts', 'legacy-check.js')
+  if (fs.existsSync(legacyCheck)) run(process.execPath, [legacyCheck], projectDir)
 
   if (pending.length === 0) {
     run(process.execPath, [path.join(engineRoot, 'scripts', 'migrations.js'), 'mark', '--yes'], projectDir)

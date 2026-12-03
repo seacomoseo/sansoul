@@ -38,6 +38,12 @@
     --radius-end: inherit;
   }
 }
+// SVG images served from the sprite (<img src="…svg#sansoul-image-view-…">)
+// have no intrinsic width, only a ratio: inside the shrink-to-fit .img they
+// collapse to 0 px. Let the wrapper take the box width, as a raster would.
+.img:has(> img.img__in[src*="#sansoul-image-view-"]) {
+  width: 100%;
+}
 .icon.img__in {
   height: 100%;
   &:not([width]) {

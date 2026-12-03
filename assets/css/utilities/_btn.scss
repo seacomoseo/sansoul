@@ -327,3 +327,14 @@
     }
   }
 }
+
+
+// Outline buttons paint their text and border with --base. The default active
+// color (--such) is the tone of the background, so the current menu item would
+// vanish (white on a white menu): show it with the contrasting --turn instead.
+@if variables.$btns-outline {
+  .btn.menu__btn:where(.menu__item--active > *):not(:hover) {
+    --base: var(--turn);
+    --base-in: var(--turn-in);
+  }
+}

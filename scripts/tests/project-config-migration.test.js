@@ -46,7 +46,7 @@ test('parameter ordering preserves formatting, nested values and absent final ne
 })
 
 test('historical wrappers upgrade while custom commands remain untouched', () => {
-  for (const wrapper of ['sh ./themes/sansoul/do $1', '#!/bin/sh\nsh themes/sansoul/do "$@"\n', '#!/bin/sh\r\nexec sh ./core/do "$1"\r\n']) assert.ok(isHistoricalWrapper(wrapper))
+  for (const wrapper of ['./core/do $@', 'sh ./themes/sansoul/do $1', '#!/bin/sh\nsh themes/sansoul/do "$@"\n', '#!/bin/sh\r\nexec sh ./core/do "$1"\r\n']) assert.ok(isHistoricalWrapper(wrapper))
   for (const wrapper of ['sh ./themes/sansoul/do $1\necho custom\n', '# Custom wrapper\nsh ./themes/sansoul/do "$@"', 'sh ./themes/sansoul/do "$@"; echo custom']) assert.equal(isHistoricalWrapper(wrapper), false)
   assert.equal(spawnSync('sh', ['-n'], { input: universalWrapper }).status, 0)
 })

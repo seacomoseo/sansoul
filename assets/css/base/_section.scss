@@ -34,6 +34,10 @@
 }
 .section--hero {
   --pt-div: var(--pt-div-hero);
+  // The hero is the first section: nothing above it to overlap. The extra
+  // top padding (menu space or --pt-extra) must not be undone by a negative
+  // margin, or the hero rises by --pt-extra when there is no menu.
+  margin-top: min(0em, var(--pt-total));
 }
 
 

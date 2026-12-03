@@ -10,7 +10,8 @@
   {{- $icon  := "" -}}
   {{- $label := "" -}}
   {{- $ga4    = $item.ga4 -}}
-  {{- $icon   = $item.icon -}}
+  {{- /* il is the icon key of links; accept it here too (older data and the migrator use it). */ -}}
+  {{- $icon   = $item.icon | default $item.il -}}
   {{- $label  = $item.label -}}
   {{- with $url -}}
     {{- if not $icon -}}

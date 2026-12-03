@@ -7,10 +7,10 @@
 @media (min-width: variables.$viewport-lg) {
   .md__fig--float {
     margin: 0;
+    // .img is a formatting context: as a box it would contain the float and
+    // the following text would not wrap around the picture.
     .img {
-      width: auto;
-      display: block;
-      overflow: unset;
+      display: contents;
     }
     img,
     .icon {
