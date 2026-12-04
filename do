@@ -35,6 +35,7 @@ SanSoul commands (run from the project root):
   sh do build     Compile and validate the site.
   sh do local     Rebuild production on changes and serve localhost:1313 (+ local Worker on /api/*).
   sh do check     Run regression checks and build the site.
+  sh do content-check [--all]  List author text written in sections/templates instead of content.
   sh do update    Update the engine, migrate and validate the project.
   sh do update --check  Inspect the update plan without changing the checkout.
   sh do up [message]    Commit everything, bring remote changes in and push.
@@ -80,12 +81,18 @@ esac
 # Safe sync: conflicts without an obvious answer never stay half-done; the work
 # goes to a local/<date> branch and a prompt for an agent is written.
 if [ "$COMMAND" = up ] || [ "$COMMAND" = down ]; then
+  [ "$COMMAND" = up ] && node "$CORE_DIR/scripts/content-check.js" --brief
   node "$CORE_DIR/scripts/git-sync.js" "$@"
 
 
 ##################
 ## DEV COMMANDS ##
 ##################
+
+# Report author text that belongs in content and data/customs.yml
+elif [ "$COMMAND" = content-check ]; then
+  shift
+  node "$CORE_DIR/scripts/content-check.js" "$@"
 
 # Show or record consumer migrations
 elif [ "$COMMAND" = migrations ]; then
@@ -129,6 +136,9 @@ elif [ "$COMMAND" = check ]; then
 
   hecho "CHECK LEGACY LEFTOVERS"
   node "$CORE_DIR/scripts/legacy-check.js"
+
+  hecho "CHECK AUTHORED TEXT PLACEMENT"
+  node "$CORE_DIR/scripts/content-check.js"
 
   sh do build
 

@@ -104,6 +104,8 @@ baseof -> tpl-sections -> sections/merged-* -> sections/item
 
 Preserve key ordering behavior in `sort`, conditional behavior in `if`, page/global lookup behavior in `get`, and move/copy/remove behavior in `remap`.
 
+Consumer copy lives in content and `data/customs.yml`, never in sections or templates (`templates/root/AGENTS.md`, Authored content placement; `scripts/content-check.js`). Theme defaults, migrators and `sh do new` scaffolds must produce projects that follow it; `_examples/data/section/example.yml` is a parameter catalog and is exempt.
+
 ## Hugo template practices
 
 - Write YAML booleans as `true` or `false`. Hugo 0.164 and later treat unquoted

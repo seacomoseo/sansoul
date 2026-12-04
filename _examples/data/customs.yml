@@ -29,3 +29,23 @@
 #   # - label: null # string
 #   #   value: null # string
 #   fields: [] # like root without `types` and `pages`
+
+# Page fields read by data/section/editable-content.yml. `var` reuses engine
+# fields; `boxes` is defined by hand with only the subfields the section shows.
+- types: [ single ]
+  pages:
+  - contenido-editable
+  name: services
+  label: Servicios
+  widget: dict
+  fields:
+  - var: title
+  - var: sub
+  - var: md
+  - name: boxes
+    label: Elementos
+    widget: slice
+    fields:
+    - var: img
+    - var: title
+    - var: md

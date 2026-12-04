@@ -93,6 +93,20 @@ Core composition keys:
 
 Use `{{CORE_PATH}}/_examples/data/section/example.yml` as the parameter catalog and generated `public/admin/config.<hash>.yml` as the effective CMS schema reference.
 
+## Authored content placement
+
+Sections and templates are reusable design pieces; editors never touch them. Every text a visitor reads belongs in content, so the CMS edits it where the editor expects it and each language file holds its own language:
+
+- Page-specific copy (titles, subtitles, `md`, button labels, FAQ, reviews, alt texts, form labels and consent, images specific to that page) goes in the front matter of that page's `.<lang>.md`.
+- Copy shared by several pages goes in `content/global.<lang>.yml`. A page value overrides the global one (`get` looks up the page first, then the localized global).
+- Contact and identity data come from `org.*` (`{{< get org.mail >}}`), never retyped in a section.
+- Sections read content with `get` (`from`/`to`, also whole blocks such as `from: services.boxes`, `to: boxes`; `to` accepts at most two levels) or with `{{ get x }}` / `{{< get x >}}` inside a string. The shortcode returns plain text: use `get` with `to: md` for formatted Markdown.
+- Declare every field in `data/customs.yml`: page fields with `types` and `pages`, shared fields without `types` (Global values editor). Group a section's fields in an object with an English key named after the section (`services.title`, `services.boxes`). Write labels in the CMS language (`cms_lang` in `data/config.yml`, `es` when absent). Prefer `var` to reuse engine fields; define the field yourself (no `var`) to customize it, or for a list/object that needs fewer subfields than the engine one (for example a `boxes` slice with only `img`, `title` and `md`).
+- `get` only overrides when it finds a non-empty value, so a text left in a section silently becomes the fallback and leaks one language into the others. Do not keep fallback copy in sections, and never translate a page by copying sections inline into the `tpl.sections` of a translated page.
+- Section `name`, collection titles in `data/types/*.yml` and engine translations (`{{< i18n key >}}`) are not content.
+
+Writing text directly in a section to look at a draft, take screenshots or inspect the DOM is fine. Before anything reaches production, move it to content, declare its fields and run `sh do content-check`: it must report nothing, or only values you can justify. When converting an existing project, build before and after and compare the generated HTML: the conversion must not change the rendered pages.
+
 ## Main data APIs
 
 - In Hugo and deployment configuration, write booleans as `true` or `false`.
@@ -107,7 +121,7 @@ Use `{{CORE_PATH}}/_examples/data/section/example.yml` as the parameter catalog 
 - `data/types/*.yml`: collections and templates.
 - `data/section/*.yml`: reusable section definitions.
 - `data/defaults.yml`: language/type/path defaults; keep selectors narrow.
-- `data/customs.yml`: custom CMS fields consumed through `get`.
+- `data/customs.yml`: custom CMS fields consumed through `get`; every author text needs one (see Authored content placement).
 - `data/remote.yml`: remote content created as virtual pages by the main content adapter; preserve determinism and handle network failure.
 - `data/redirects.yml`: redirect rules.
 - `data/commerce.yml`: optional commerce. Absent or `enabled: false` emits no commerce UI or assets. Never enable checkout approval or real payments without explicit merchant approval; see `core/README-ROOT.md#comercio-opt-in`.
@@ -171,7 +185,7 @@ virtual store in CI. All projects use pnpm; the updater converts npm projects. I
 
 | Change | Additional validation |
 | --- | --- |
-| Content or sections | Open affected pages; inspect console and responsive layout. |
+| Content or sections | Open affected pages; inspect console and responsive layout; `sh do content-check` reports no new text in sections. |
 | Types, languages, defaults, customs, remote data | Inspect CMS output, collection URLs, adapter output, and prebuild refresh where applicable. |
 | Styles or dividers | Compare a divider reference page, when present, and representative mobile/desktop pages. |
 | Forms, maps, analytics, remote APIs | Cover invalid, unavailable-network, and missing-consent paths; do not make real submissions without authorization. |

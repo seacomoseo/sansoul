@@ -33,6 +33,7 @@ sh do dev
 - `sh do preview`: prototipo local de preview estructural con Hugo persistente en una copia aislada; consulta [sus límites]({{CORE_PATH}}/docs/cms-live-preview.md).
 - `sh do local`: build completo y servidor de producción local que reconstruye al cambiar las fuentes; alias `live`.
 - `sh do build`: compilación completa.
+- `sh do content-check`: lista los textos escritos en secciones o plantillas en vez de en el contenido (página o `content/global.<idioma>.yml` + `data/customs.yml`). Antes de publicar no debe listar nada; `--all` los muestra todos. Ver [Dónde va el texto]({{CORE_PATH}}/README-ROOT.md#dónde-va-el-texto).
 - `sh do videos`: completa los metadatos de los vídeos referenciados; `--refresh` fuerza su renovación.
 - `sh do update`: actualiza SanSoul, aplica migraciones automáticas, sincroniza README/AGENTS y valida el proyecto; se detiene antes de modificar archivos si detecta conflictos.
 - `sh do migrations`: migraciones pendientes después de actualizar el tema.

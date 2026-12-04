@@ -1,0 +1,25 @@
+# Design only: every visible text comes from the page (or the localized global)
+# through get, and data/customs.yml exposes it in the page's CMS editor.
+name: Example ➡️ Editable content
+id: services
+color: main-light
+boxes:
+- align: left
+  get:
+  - from: services.title
+    to: title
+  - from: services.sub
+    to: sub
+  - from: services.boxes
+    to: boxes
+  box:
+    cols: 3
+    hn: h3
+- get:
+  - from: services.md
+    to: md
+  link:
+    btn: cta
+  links:
+  - type: mail
+    label: '{{ get org.mail }}'

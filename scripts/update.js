@@ -151,6 +151,8 @@ async function main () {
   run('sh', ['do', 'hugo'], projectDir)
   const legacyCheck = path.join(engineRoot, 'scripts', 'legacy-check.js')
   if (fs.existsSync(legacyCheck)) run(process.execPath, [legacyCheck], projectDir)
+  const contentCheck = path.join(engineRoot, 'scripts', 'content-check.js')
+  if (fs.existsSync(contentCheck)) run(process.execPath, [contentCheck, '--brief'], projectDir)
 
   if (pending.length === 0) {
     run(process.execPath, [path.join(engineRoot, 'scripts', 'migrations.js'), 'mark', '--yes'], projectDir)

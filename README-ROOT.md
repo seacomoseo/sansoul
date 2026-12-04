@@ -594,6 +594,20 @@ Cuando cambies el modelo de contenido:
 
 `data/customs.yml` declara campos adicionales. Un campo puede exponerse al CMS y luego consumirse desde una sección mediante `get`. Para rutas anidadas se usa notación de puntos, por ejemplo `example.param`.
 
+### Dónde va el texto
+
+Las plantillas y las secciones son piezas de diseño: quien edita la web no las toca. Todo texto que ve el visitante va en el contenido:
+
+- lo propio de una página, en el front matter de su `.<idioma>.md` (títulos, subtítulos, `md`, botones, FAQ, reseñas, textos alternativos, etiquetas de formularios e imágenes propias de esa página);
+- lo común a varias páginas, en `content/global.<idioma>.yml` (una página puede sobrescribirlo con su propio valor);
+- los datos de contacto, desde `org` (`{{< get org.mail >}}`).
+
+La sección lo trae con `get` (también bloques enteros: `from: services.boxes`, `to: boxes`) o con `{{ get x }}` dentro de un texto; el shortcode devuelve texto sin formato. Cada campo se declara en `data/customs.yml` para editarlo en su página del CMS (`types` + `pages`) o en Valores globales (sin `types`): claves en inglés agrupadas por sección (`services.title`) y etiquetas en el idioma del CMS (`cms_lang` de `data/config.yml`, español por defecto). Usa `var` para reutilizar campos del motor; define el campo a mano para personalizarlo o cuando una lista u objeto necesita menos subcampos (por ejemplo `boxes` solo con `img`, `title` y `md`).
+
+`get` solo sustituye cuando encuentra un valor: un texto que se quede en la sección sale como reserva y, con varios idiomas, se cuela en el idioma equivocado. No traduzcas copiando secciones dentro de `tpl.sections` de la página traducida.
+
+Para probar un diseño puedes escribir el texto en la sección; antes de publicar, `sh do content-check` no debe listar nada. Mira `core/_examples/content/single/contenido-editable.es.md` como ejemplo completo.
+
 ## Fuentes remotas
 
 `data/remote.yml` permite generar páginas virtuales durante el build principal desde JSON, YAML, Markdown, CSV u otros recursos. El Content Adapter se vuelve a ejecutar al cambiar la configuración local. La salida es determinista solo si la fuente también lo es. Evita credenciales en URLs, define fallos aceptables de forma explícita y no dependas de una API remota para contenido crítico sin una estrategia de caché o respaldo.

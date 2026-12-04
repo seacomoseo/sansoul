@@ -42,6 +42,14 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.41.0 — 2026-12-03 — El texto va en el contenido: norma y aviso `sh do content-check`
+
+**Impacto:** todos los proyectos que tengan texto escrito en `data/section/`, en el `tpl` de `data/types/`/`data/defaults.yml` o en `tpl.sections` de las páginas. No cambia nada de lo que se pinta.
+
+- **Norma** (`AGENTS.md` raíz, «Authored content placement»; `README-ROOT.md`, «Dónde va el texto»): las secciones y plantillas solo llevan diseño. Todo texto visible va en el front matter de su página `.<idioma>.md` o, si es común, en `content/global.<idioma>.yml`; la sección lo lee con `get` o `{{ get x }}`, y cada campo se declara en `data/customs.yml` (claves en inglés agrupadas por sección, etiquetas en el idioma del CMS, `var` siempre que sirva). Los datos de contacto salen de `org`. Ejemplo copiable: `_examples/data/section/editable-content.yml` + `_examples/content/single/contenido-editable.es.md`.
+- **Aviso:** `sh do content-check` (`--all` para verlos todos, `--strict` para salir con error) lista esos textos. También se muestra en `sh do check`, al final de `sh do update` y, resumido, antes de `sh do up`. Por ahora solo avisa.
+- **Acción:** mover cada texto que liste a su página o al global, leerlo con `get` y declararlo en `data/customs.yml`. Compilar antes y después y comparar el HTML de `public/`: debe salir igual. Con varios idiomas, no dejar textos de reserva en la sección (`get` solo sustituye si encuentra valor) ni traducir copiando secciones en `tpl.sections` de la página traducida.
+
 ## 14.40.0 — 2026-12-03 — Hero sin margen negativo, menú outline, estrellas, figuras flotantes y avisos de restos antiguos
 
 **Impacto:** todos los proyectos (cambio visual en el hero). El resto son correcciones que permiten quitar CSS propio.
