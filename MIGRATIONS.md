@@ -42,6 +42,14 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.41.3 — 2026-12-04 — Los números de las secciones no cambian al usar `{{ get x }}`
+
+**Impacto:** páginas en las que alguna sección lleva `{{ … }}` o `%%{{ … }}%%` dentro de un texto (por ejemplo `label: '{{ get org.mail }}'`). Puede cambiar el HTML de esas páginas: en 12 proyectos comprobados, 11 salen idénticos y en uno solo desaparece `--cols-vl:1`, que ya era el valor por defecto.
+
+- **Causa.** Para resolver esas plantillas, el motor pasaba todas las secciones de la página por JSON y, al volver, los números enteros eran decimales (`fit: 1` → `1.0`). Las comparaciones del tipo `eq .fit 1` dejaban de cumplirse: aparecían `box--fit`, `--cols-vs:1` o envoltorios `box__block` que la misma sección no tenía sin plantillas. Por eso mover un texto a `{{ get x }}` podía cambiar el diseño.
+- **Ahora** se recorren las secciones y solo se sustituyen los textos con plantillas; el resto de valores conserva su tipo.
+- **Acción:** ninguna. Si una página con plantillas se ve distinta tras actualizar, era el efecto anterior: compara el HTML y ajusta la sección si el diseño dependía de él.
+
 ## 14.41.2 — 2026-12-04 — Claves de formulario por idioma, `remap` con `*` alineado y norma de `get` + `remap`
 
 **Impacto:** proyectos con varios idiomas y formularios con opciones traducidas (cambia lo que se envía, no lo que se ve), y proyectos con un `remap` de lista a lista (`boxes.*.a` → `boxes.*.b`) en el que alguna caja no tiene la clave de origen. No se conoce ningún proyecto afectado por esto último.

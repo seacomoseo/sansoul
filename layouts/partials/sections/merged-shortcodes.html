@@ -7,6 +7,7 @@ Context:
   - Page (page.Page, optional): Page used to evaluate page-dependent shortcodes.
 Returns: The processed value.
 Side effects: Creates temporary resources while evaluating template strings.
+Values other than the resolved strings keep their type (no JSON round trip).
 */}}
 {{ $options := . }}
 {{ $obj := . | default dict }}
@@ -19,45 +20,7 @@ Side effects: Creates temporary resources while evaluating template strings.
     {{ end }}
   {{ end }}
 {{ end }}
-{{ with $obj | jsonify }}
-  {{ if . | findRE `%%|\{\{ ` }}
-    {{ $json := . }}
-    {{ $tmp  := false }}
-    {{ with $json | findRE `%%\{\{.+?\}\}%%` }}
-      {{ range $k, $v := . | uniq }}
-        {{ $path  := print $source_page.RelPermalink $k }}
-        {{ $param := .
-          | replaceRE `^%+|%+$` ""
-          | replaceRE `\\` ""
-          | resources.FromString $path
-          | resources.ExecuteAsTemplate $path $path
-        }}
-        {{ $param = $param.Content }}
-        {{ $json = replace $json . $param }}
-      {{ end }}
-      {{ $tmp = true }}
-    {{ end }}
-    {{ with $json | findRE `\{\{ .+? \}\}` }}
-      {{ range . | uniq }}
-        {{/* Sibling interpolation is resolved after data/default merges, never as a shortcode. */}}
-        {{ if not (findRE `^\{\{\s*set\b` .) }}
-        {{ $param := .
-          | replaceRE `^\{\{ ` "{{< "
-          | replaceRE ` \}\}$` " >}}"
-          | $source_page.RenderString
-          | plainify
-          | replaceRE `&amp;#43;` `+`
-          | replaceRE `\"` `\"`
-          | replaceRE `\n+$` ""
-        }}
-        {{ $json = replace $json . $param }}
-        {{ end }}
-      {{ end }}
-      {{ $tmp = true }}
-    {{ end }}
-    {{ if $tmp }}
-      {{ $obj = unmarshal $json }}
-    {{ end }}
-  {{ end }}
+{{ if findRE `%%\{\{|\{\{ ` (jsonify $obj) }}
+  {{ $obj = partial "sections/shortcodes-walk" (dict "value" $obj "Page" $source_page) }}
 {{ end }}
 {{ return $obj }}

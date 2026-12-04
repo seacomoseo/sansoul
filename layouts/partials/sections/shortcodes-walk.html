@@ -1,0 +1,49 @@
+{{/*
+Partial: sections/shortcodes-walk
+Purpose: Resolve `{{ x }}` shortcode strings and `%%{{ ... }}%%` templates inside
+section data, walking maps and slices so every other value keeps its type
+(a JSON round trip would turn integers into floats and break `eq .fit 1`).
+Context:
+  - value (any): Value to process.
+  - Page (page.Page): Page used to render shortcodes and templates.
+Returns: The processed value.
+*/}}
+{{ $page := .Page }}
+{{ $value := .value }}
+{{ $out := $value }}
+{{ $pattern := `%%\{\{|\{\{ ` }}
+{{ if reflect.IsMap $value }}
+  {{ range $key, $item := $value }}
+    {{ if and $item (findRE $pattern (jsonify $item)) }}
+      {{ $out = merge $out (dict $key (partial "sections/shortcodes-walk" (dict "value" $item "Page" $page))) }}
+    {{ end }}
+  {{ end }}
+{{ else if reflect.IsSlice $value }}
+  {{ if findRE $pattern (jsonify $value) }}
+    {{ $out = slice }}
+    {{ range $value }}
+      {{ $out = $out | append (partial "sections/shortcodes-walk" (dict "value" . "Page" $page)) }}
+    {{ end }}
+  {{ end }}
+{{ else if and (eq (printf "%T" $value) "string") (findRE $pattern $value) }}
+  {{ range findRE `(?s)%%\{\{.+?\}\}%%` $value | uniq }}
+    {{ $path  := print $page.RelPermalink (md5 .) }}
+    {{ $param := . | replaceRE `^%+|%+$` "" | resources.FromString $path | resources.ExecuteAsTemplate $path $path }}
+    {{ $out = replace $out . $param.Content }}
+  {{ end }}
+  {{ range findRE `\{\{ .+? \}\}` $out | uniq }}
+    {{/* Sibling interpolation is resolved after data/default merges, never as a shortcode. */}}
+    {{ if not (findRE `^\{\{\s*set\b` .) }}
+      {{ $param := .
+        | replaceRE `^\{\{ ` "{{< "
+        | replaceRE ` \}\}$` " >}}"
+        | $page.RenderString
+        | plainify
+        | replaceRE `&amp;#43;` `+`
+        | replaceRE `\n+$` ""
+      }}
+      {{ $out = replace $out . $param }}
+    {{ end }}
+  {{ end }}
+{{ end }}
+{{ return $out }}
