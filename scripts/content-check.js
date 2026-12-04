@@ -26,7 +26,7 @@ let YAML
 // Keys whose string values are rendered to visitors
 export const TEXT_KEYS = new Set([
   'title', 'sub', 'md', 'label', 'hint', 'alt', 'headline', 'desc', 'txt',
-  'days', 'hours', 'subject', 'intro', 'notice', 'consent', 'placeholder'
+  'days', 'hours', 'subject', 'intro', 'notice', 'consent', 'placeholder', 'hanchor'
 ])
 // Subtrees that hold CMS or behavior configuration, never visible copy
 const SKIP_KEYS = new Set(['get', 'remap', 'if', 'cms', 'seo', 'name', 'id', 'file', 'url', 'icon', 'il', 'img', 'bi', 'imgs', 'limgs'])

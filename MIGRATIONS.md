@@ -42,6 +42,13 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.41.1 — 2026-12-04 — Anclas de sección con `get` y precisiones de la norma
+
+**Impacto:** proyectos cuya primera caja de una sección lee `title` o `hanchor` con `get` y que no fijan `id` (cambio visible en los anclas).
+
+- **Anclas.** El id automático de una sección (`#servicios`) se calculaba con el título de la primera caja antes de aplicar su `get`. Si el título venía del contenido, el id caía en el nombre del archivo (`#galeria-videos`), y en las páginas traducidas el ancla salía en el idioma por defecto. Ahora se aplica el `get` de la primera caja antes, igual que con un título escrito: el ancla sigue al texto de cada idioma (`#features` en inglés, `#caracteristicas` en español). **Acción:** si un ancla de una sección así debe conservarse (enlaces externos a `#…`), fija `id` en la sección. Los enlaces del menú se generan solos.
+- **Norma.** `get` solo se aplica en secciones y cajas. Dentro de enlaces, campos de formulario, opciones, reseñas o FAQ se mueve la lista entera desde la caja o se escribe `{{ get x }}` en el texto (funciona en cualquier campo; `{{< get x >}}` solo en `md`). `name`, `show_if` y `req_if` de los formularios no se traducen; se traduce `label`. `sh do content-check` cuenta también `hanchor`.
+
 ## 14.41.0 — 2026-12-03 — El texto va en el contenido: norma y aviso `sh do content-check`
 
 **Impacto:** todos los proyectos que tengan texto escrito en `data/section/`, en el `tpl` de `data/types/`/`data/defaults.yml` o en `tpl.sections` de las páginas. No cambia nada de lo que se pinta.
