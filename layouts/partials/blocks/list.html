@@ -78,6 +78,8 @@
         $tpl_rel
         $tpl_box
       }}
+      {{/* Resolve inline i18n/get strings in type templates, e.g. a list label set to the i18n key see_more */}}
+      {{ $tpl = partial "sections/merged-shortcodes" (dict "items" $tpl "Page" page) }}
       {{ if eq $type "rel" }}
         {{ if not $.list.max }}
           {{ $max  = $tpl.cols | default $tpl.cols_vs }}

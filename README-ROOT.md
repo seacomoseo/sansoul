@@ -608,6 +608,8 @@ La sección o la caja lo trae con `get` (también bloques enteros: `from: servic
 
 Formularios: lo que lee el visitante va en el idioma de la página; lo que se envía es igual en todos los idiomas, para recibir cada respuesta con las mismas claves. Son claves del envío `name`, la `key` de cada opción (una opción de radio o desplegable sin `key` envía su `label`; una de `checks` sin `key` envía `<etiqueta del campo> ➡️ <etiqueta de la opción>`), `show_if`, `req_if` y el `label` de un campo `hidden` (se envía como valor). Escríbelas todas en un solo idioma, el que quiera recibir el cliente (normalmente el principal; inglés en una web alemana que recibe en inglés), nunca con `{{ get }}`. Solo se traduce el `label` visible; si traduces la etiqueta de una opción, dale `key`. `sh do content-check` avisa de las claves que cambiarían con el idioma.
 
+Las palabras genéricas de la interfaz salen de las traducciones del motor (`i18n/`), que no son contenido: `{{< i18n clave >}}` dentro de `md` y `'{{ i18n clave }}'` en cualquier otro campo, también en el `tpl` de `data/types/*.yml` (el botón de un listado: `label: '{{ i18n see_more }}'`).
+
 `get` solo sustituye cuando encuentra un valor: un texto que se quede en la sección sale como reserva y, con varios idiomas, se cuela en el idioma equivocado. No traduzcas copiando secciones dentro de `tpl.sections` de la página traducida.
 
 Para probar un diseño puedes escribir el texto en la sección; antes de publicar, `sh do content-check` no debe listar nada. Mira `core/_examples/content/single/contenido-editable.es.md` como ejemplo completo.

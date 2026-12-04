@@ -42,6 +42,13 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.42.0 — 2026-12-04 — «Ver más» de los listados desde las traducciones del motor
+
+**Impacto:** proyectos con un texto escrito en `tpl.list` (o `tpl.rel`) de `data/types/*.yml`, como `label: Ver más`. No cambia nada de lo que se pinta.
+
+- **Nuevo:** las plantillas de tipo resuelven `{{ i18n clave }}` y `{{ get x }}` dentro de sus textos, como ya hacían las secciones. Nueva traducción `see_more` («Ver más», «See more»…) junto a `more`.
+- **Acción:** sustituir `label: Ver más` por `label: '{{ i18n see_more }}'`. Sale igual en el idioma principal y traducido en los demás.
+
 ## 14.41.3 — 2026-12-04 — Los números de las secciones no cambian al usar `{{ get x }}`
 
 **Impacto:** páginas en las que alguna sección lleva `{{ … }}` o `%%{{ … }}%%` dentro de un texto (por ejemplo `label: '{{ get org.mail }}'`). Puede cambiar el HTML de esas páginas: en 12 proyectos comprobados, 11 salen idénticos y en uno solo desaparece `--cols-vl:1`, que ya era el valor por defecto.

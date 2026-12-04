@@ -67,10 +67,10 @@ test('calendar uses filtered dated pages, leap-day grids and original links/date
   if (spawnSync('hugo', ['version']).status !== 0) return t.skip('Hugo unavailable')
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'sansoul-calendar-test-'))
   t.after(() => fs.rm(root, { recursive: true, force: true }))
-  for (const directory of ['layouts/partials/blocks', 'layouts/partials/func', 'layouts/partials/boxes', 'content/events', 'content/articles', 'content/products', 'data/types', 'i18n']) {
+  for (const directory of ['layouts/partials/blocks', 'layouts/partials/sections', 'layouts/partials/func', 'layouts/partials/boxes', 'content/events', 'content/articles', 'content/products', 'data/types', 'i18n']) {
     await fs.mkdir(path.join(root, directory), { recursive: true })
   }
-  for (const file of ['blocks/list.html', 'blocks/calendar.html', 'blocks/calendar-compact.html', 'blocks/margin-style.html', 'boxes/tags.html', 'func/attrs.html', 'func/color-background.html', 'func/event-dates.html', 'func/date-tag.html', 'func/date-format.html', 'func/style-block.html']) {
+  for (const file of ['blocks/list.html', 'sections/merged-shortcodes.html', 'sections/shortcodes-walk.html', 'blocks/calendar.html', 'blocks/calendar-compact.html', 'blocks/margin-style.html', 'boxes/tags.html', 'func/attrs.html', 'func/color-background.html', 'func/event-dates.html', 'func/date-tag.html', 'func/date-format.html', 'func/style-block.html']) {
     await fs.copyFile(new URL(`layouts/partials/${file}`, engine), path.join(root, 'layouts/partials', file))
   }
   await fs.writeFile(path.join(root, 'layouts/partials/icon.html'), '{{ return (printf `<i data-icon-default="%s"></i>` .def | safeHTML) }}')
