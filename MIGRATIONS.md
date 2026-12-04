@@ -42,6 +42,14 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.42.1 — 2026-12-04 — Todo archivo de `content/` lleva su idioma
+
+**Impacto:** proyectos con algún archivo de `content/` sin idioma antes de la extensión (`pagina.md`, `global.yml`). No cambia nada de lo que se pinta.
+
+- **Norma:** todo archivo de `content/` (`.md`, `.yml`) lleva el idioma justo antes de la extensión, también el del idioma principal y en las webs de un solo idioma (`pagina.es.md`, `global.es.yml`). Sin él, Hugo y las herramientas lo toman como del idioma principal, pero solo como reserva.
+- **Nuevo:** `sh do content-check` lista esos archivos (`--strict` los cuenta como fallo).
+- **Acción:** renombrarlos con `git mv pagina.md pagina.<idioma>.md`, compilar antes y después y comparar el HTML: debe salir idéntico.
+
 ## 14.42.0 — 2026-12-04 — «Ver más» de los listados desde las traducciones del motor
 
 **Impacto:** proyectos con un texto escrito en `tpl.list` (o `tpl.rel`) de `data/types/*.yml`, como `label: Ver más`. No cambia nada de lo que se pinta.

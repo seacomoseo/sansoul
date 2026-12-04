@@ -97,6 +97,7 @@ Use `{{CORE_PATH}}/_examples/data/section/example.yml` as the parameter catalog 
 
 Sections and templates are reusable design pieces; editors never touch them. Every text a visitor reads belongs in content, so the CMS edits it where the editor expects it and each language file holds its own language:
 
+- Every content file names its language before the extension, the main language too and also on single-language sites: `pagina.es.md`, `_index.en.md`, `global.es.yml`, never `pagina.md`. Tools read a file without it as the main language, but that is only a fallback; `content-check` lists those files.
 - Page-specific copy (titles, subtitles, `md`, button labels, FAQ, reviews, alt texts, form labels and consent, images specific to that page) goes in the front matter of that page's `.<lang>.md`.
 - Copy shared by several pages goes in `content/global.<lang>.yml`. A page value overrides the global one (`get` looks up the page first, then the localized global).
 - Contact and identity data come from `org.*` (`'{{ get org.mail }}'` in a field, `{{< get org.mail >}}` inside `md`), never retyped in a section.

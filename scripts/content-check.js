@@ -14,6 +14,9 @@ would change with the language: a `name` read with `{{ get }}`, or a radio,
 select or checks option whose sent value comes from a translated label
 (an option sends `key` or its `label`; a checks option sends `key` or
 `<field label> ➡️ <option label>`). Give those options a `key`.
+It also reports content files (`.md`, `.yml`, `.yaml` under content/) whose name
+lacks the language before the extension (`pagina.md` instead of
+`pagina.es.md`): every content file carries its language, also the main one.
 Options: --all lists every finding; --brief prints one summary line; --json
 prints the findings; --strict exits 1 when there are findings.
 Writes: Nothing. Exits 0 unless --strict finds text.
@@ -75,6 +78,22 @@ export function findText (node, trail = '', out = []) {
 const dynamic = value => typeof value === 'string' && value.includes('{{')
 
 // Form fields whose submitted keys or values would change with the page language
+// Content files must name their language before the extension (pagina.es.md,
+// global.es.yml), also in the main language and on single-language sites
+export function missingLangSuffix (file, langs) {
+  const match = /\.([^./]+)\.(md|ya?ml)$/.exec(path.basename(file))
+  if (!/\.(md|ya?ml)$/.test(file)) return false
+  if (!match) return true
+  return langs.size ? !langs.has(match[1]) : !/^[a-z]{2}(-[a-z0-9]{2,8})?$/i.test(match[1])
+}
+
+function siteLangs () {
+  const file = path.join(projectDir, 'data', 'langs.yml')
+  if (!fs.existsSync(file)) return new Set()
+  const list = parse(fs.readFileSync(file, 'utf8'))
+  return new Set(Array.isArray(list) ? list.map(item => item?.lang).filter(Boolean) : [])
+}
+
 export function findFormKeys (node, trail = '', out = []) {
   if (Array.isArray(node)) {
     node.forEach((item, index) => findFormKeys(item, `${trail}[${index}]`, out))
@@ -122,11 +141,17 @@ function scan () {
   const results = []
   const forms = []
   results.forms = forms
+  results.suffix = []
   try {
     YAML = createRequire(path.join(projectDir, 'package.json'))('yaml')
   } catch {
     return results
   }
+  const known = siteLangs()
+  results.suffix = walk(path.join(projectDir, 'content'), name => /\.(md|ya?ml)$/.test(name))
+    .filter(file => missingLangSuffix(file, known))
+    .map(file => path.relative(projectDir, file))
+    .sort()
   const contentFiles = walk(path.join(projectDir, 'content'), name => name.endsWith('.md'))
   const langs = new Set(contentFiles.map(file => /\.([a-z]{2})\.md$/.exec(file)?.[1]).filter(Boolean))
   const add = (file, data, base) => {
@@ -168,15 +193,23 @@ function list (results, limit) {
 function main () {
   const results = scan()
   const forms = results.forms
+  const suffix = results.suffix
   const total = results.reduce((sum, item) => sum + item.found.length, 0)
   const formTotal = forms.reduce((sum, item) => sum + item.found.length, 0)
   const limit = args.has('--all') ? Infinity : 3
   if (args.has('--json')) {
-    console.log(JSON.stringify([...results, ...forms.map(item => ({ ...item, kind: 'form-keys' }))], null, 2))
+    console.log(JSON.stringify([...results, ...forms.map(item => ({ ...item, kind: 'form-keys' })), ...suffix.map(file => ({ file, found: [], kind: 'lang-suffix' }))], null, 2))
   } else if (args.has('--brief')) {
     if (total) console.log(`\x1b[1;33mAuthored text outside content: ${total} values in ${results.length} files (run \`sh do content-check\`).\x1b[0m`)
     if (formTotal) console.log(`\x1b[1;33mForm keys that change with the language: ${formTotal} (run \`sh do content-check\`).\x1b[0m`)
+    if (suffix.length) console.log(`\x1b[1;33mContent files without a language suffix: ${suffix.length} (run \`sh do content-check\`).\x1b[0m`)
   } else {
+    if (suffix.length) {
+      console.log(`\x1b[1;33mContent files without a language suffix (advisory): ${suffix.length}\x1b[0m`)
+      console.log('Name every content file with its language before the extension, the main language too: pagina.es.md, global.es.yml.')
+      for (const file of suffix.slice(0, limit)) console.log(`- ${file}`)
+      if (suffix.length > limit) console.log(`  … ${suffix.length - limit} more (--all)`)
+    }
     if (formTotal) {
       console.log(`\x1b[1;33mForm keys that change with the language (advisory): ${formTotal} in ${forms.length} files\x1b[0m`)
       console.log('Submissions must use the same keys in every language: keep name fixed and give translated options a key.')
@@ -188,7 +221,7 @@ function main () {
     console.log('Move it to the page front matter or content/global.<lang>.yml, read it with get and declare it in data/customs.yml.')
     list(results, limit)
   }
-  if ((total || formTotal) && args.has('--strict')) process.exit(1)
+  if ((total || formTotal || suffix.length) && args.has('--strict')) process.exit(1)
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url).pathname) main()

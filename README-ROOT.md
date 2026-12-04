@@ -596,7 +596,11 @@ Cuando cambies el modelo de contenido:
 
 ### Dónde va el texto
 
-Las plantillas y las secciones son piezas de diseño: quien edita la web no las toca. Todo texto que ve el visitante va en el contenido:
+Las plantillas y las secciones son piezas de diseño: quien edita la web no las toca. Todo texto que ve el visitante va en el contenido.
+
+Todo archivo de `content/` lleva el idioma justo antes de la extensión, también el del idioma principal y en las webs de un solo idioma: `pagina.es.md`, `_index.en.md`, `global.es.yml`, nunca `pagina.md`. Las herramientas toman un archivo sin idioma como del idioma principal, pero solo como reserva: `sh do content-check` lo avisa.
+
+Dónde va cada texto:
 
 - lo propio de una página, en el front matter de su `.<idioma>.md` (títulos, subtítulos, `md`, botones, FAQ, reseñas, textos alternativos, etiquetas de formularios e imágenes propias de esa página);
 - lo común a varias páginas, en `content/global.<idioma>.yml` (una página puede sobrescribirlo con su propio valor);

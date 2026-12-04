@@ -5,7 +5,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { findText, literalText } from '../content-check.js'
+import { findText, literalText, missingLangSuffix } from '../content-check.js'
 
 const script = fileURLToPath(new URL('../content-check.js', import.meta.url))
 const engine = path.dirname(path.dirname(script))
@@ -73,4 +73,38 @@ test('findFormKeys reports submission keys that change with the language', async
     'boxes[0].inputs[3].items[0]',
     'boxes[0].inputs[4].label'
   ])
+})
+
+test('content files must carry their language before the extension', () => {
+  const langs = new Set(['es', 'en'])
+  assert.equal(missingLangSuffix('content/single/hydrox.md', langs), true)
+  assert.equal(missingLangSuffix('content/global.yml', langs), true)
+  assert.equal(missingLangSuffix('content/single/hydrox.es.md', langs), false)
+  assert.equal(missingLangSuffix('content/global.en.yml', langs), false)
+  assert.equal(missingLangSuffix('content/blog/2026-01-01-v2.0.md', langs), true)
+  assert.equal(missingLangSuffix('content/single/hydrox.fr.md', langs), true)
+  assert.equal(missingLangSuffix('content/single/hydrox.de.md', new Set()), false)
+  assert.equal(missingLangSuffix('content/u/logo.svg', langs), false)
+})
+
+test('the command lists content files without a language suffix', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sansoul-content-suffix-'))
+  try {
+    fs.writeFileSync(path.join(root, 'package.json'), '{}')
+    fs.symlinkSync(path.join(engine, 'node_modules'), path.join(root, 'node_modules'))
+    fs.mkdirSync(path.join(root, 'data'), { recursive: true })
+    fs.mkdirSync(path.join(root, 'content', 'single'), { recursive: true })
+    fs.writeFileSync(path.join(root, 'data', 'langs.yml'), '- lang: es\n')
+    fs.writeFileSync(path.join(root, 'content', 'single', 'hydrox.md'), '---\ntitle: Hydrox\n---\n')
+    fs.writeFileSync(path.join(root, 'content', 'single', '_home.es.md'), '---\ntitle: Inicio\n---\n')
+    fs.writeFileSync(path.join(root, 'content', 'global.es.yml'), 'menu: {}\n')
+    const json = spawnSync(process.execPath, [script, '--json'], { cwd: root, encoding: 'utf8' })
+    assert.equal(json.status, 0)
+    assert.deepEqual(JSON.parse(json.stdout).filter(item => item.kind === 'lang-suffix').map(item => item.file), ['content/single/hydrox.md'])
+    const strict = spawnSync(process.execPath, [script, '--strict'], { cwd: root, encoding: 'utf8' })
+    assert.equal(strict.status, 1)
+    assert.match(strict.stdout, /without a language suffix/)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
 })
