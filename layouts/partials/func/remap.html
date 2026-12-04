@@ -7,7 +7,37 @@
     {{ $to_path := .to }}
     {{ $copy := .copy | default false }}
 
-    {{ if not $to_path }}
+    {{/*  same list on both sides (boxes.*.a → boxes.*.b): remap item by item so items without the source keep their place  */}}
+    {{ $list := "" }}
+    {{ $from_rest := "" }}
+    {{ $to_rest := "" }}
+    {{ with $to_path }}
+      {{ $fp := split $from_path ".*." }}
+      {{ $tp := split . ".*." }}
+      {{ if and (eq (len $fp) 2) (eq (len $tp) 2) (eq (index $fp 0) (index $tp 0)) }}
+        {{ $list = index $fp 0 }}
+        {{ $from_rest = index $fp 1 }}
+        {{ $to_rest = index $tp 1 }}
+      {{ end }}
+    {{ end }}
+    {{ $items := cond (ne $list "") (partial "func/remap-get" (dict "data" $data "path" $list)) $nil }}
+    {{ if reflect.IsSlice $items }}
+      {{ $new := slice }}
+      {{ range $items }}
+        {{ $item := . }}
+        {{ if reflect.IsMap $item }}
+          {{ $value := partial "func/remap-get" (dict "data" $item "path" $from_rest) }}
+          {{ if ne $value $nil }}
+            {{ $item = partial "func/remap-set" (dict "data" $item "path" $to_rest "value" $value) }}
+            {{ if not $copy }}
+              {{ $item = partial "func/remap-remove" (dict "data" $item "path" $from_rest) }}
+            {{ end }}
+          {{ end }}
+        {{ end }}
+        {{ $new = $new | append $item }}
+      {{ end }}
+      {{ $data = partial "func/remap-set" (dict "data" $data "path" $list "value" $new) }}
+    {{ else if not $to_path }}
       {{ $data = partial "func/remap-remove" (dict "data" $data "path" $from_path) }}
     {{ else }}
       {{ $source_value := partial "func/remap-get" (dict "data" $data "path" $from_path) }}

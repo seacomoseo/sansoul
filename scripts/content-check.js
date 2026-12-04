@@ -9,6 +9,11 @@ Scans: data/section/*.yml, `tpl` in data/types/*.yml and data/defaults.yml, and
 labels, not content, and are ignored.
 Run from: Consumer project root (`sh do content-check`, `sh do check`, before
 `sh do up`, end of `sh do update`).
+In projects with several languages it also reports form submission keys that
+would change with the language: a `name` read with `{{ get }}`, or a radio,
+select or checks option whose sent value comes from a translated label
+(an option sends `key` or its `label`; a checks option sends `key` or
+`<field label> ➡️ <option label>`). Give those options a `key`.
 Options: --all lists every finding; --brief prints one summary line; --json
 prints the findings; --strict exits 1 when there are findings.
 Writes: Nothing. Exits 0 unless --strict finds text.
@@ -67,6 +72,33 @@ export function findText (node, trail = '', out = []) {
   return out
 }
 
+const dynamic = value => typeof value === 'string' && value.includes('{{')
+
+// Form fields whose submitted keys or values would change with the page language
+export function findFormKeys (node, trail = '', out = []) {
+  if (Array.isArray(node)) {
+    node.forEach((item, index) => findFormKeys(item, `${trail}[${index}]`, out))
+    return out
+  }
+  if (!node || typeof node !== 'object') return out
+  if (typeof node.type === 'string' && node.type !== 'md') {
+    if (dynamic(node.name)) out.push({ path: `${trail}.name`, text: node.name })
+    if (node.type === 'hidden' && dynamic(node.label)) out.push({ path: `${trail}.label`, text: node.label })
+    if (['radio', 'select', 'checks'].includes(node.type) && Array.isArray(node.items)) {
+      node.items.forEach((item, index) => {
+        if (!item || typeof item !== 'object' || item.key != null) return
+        const sent = node.type === 'checks' ? `${node.label ?? node.name ?? ''} ➡️ ${item.label ?? ''}` : item.label
+        if (dynamic(sent)) out.push({ path: `${trail}.items[${index}]`, text: sent })
+      })
+    }
+  }
+  for (const [key, value] of Object.entries(node)) {
+    if (key === 'get' || key === 'remap' || key === 'cms') continue
+    if (value && typeof value === 'object') findFormKeys(value, trail ? `${trail}.${key}` : key, out)
+  }
+  return out
+}
+
 function walk (dir, test, out = []) {
   if (!fs.existsSync(dir)) return out
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -88,14 +120,20 @@ function frontMatter (source) {
 
 function scan () {
   const results = []
+  const forms = []
+  results.forms = forms
   try {
     YAML = createRequire(path.join(projectDir, 'package.json'))('yaml')
   } catch {
     return results
   }
+  const contentFiles = walk(path.join(projectDir, 'content'), name => name.endsWith('.md'))
+  const langs = new Set(contentFiles.map(file => /\.([a-z]{2})\.md$/.exec(file)?.[1]).filter(Boolean))
   const add = (file, data, base) => {
     const found = findText(data, base)
     if (found.length) results.push({ file: path.relative(projectDir, file), found })
+    const keys = langs.size > 1 ? findFormKeys(data, base) : []
+    if (keys.length) forms.push({ file: path.relative(projectDir, file), found: keys })
   }
   for (const file of walk(path.join(projectDir, 'data', 'section'), name => /\.ya?ml$/.test(name))) {
     add(file, parse(fs.readFileSync(file, 'utf8')), '')
@@ -109,7 +147,7 @@ function scan () {
     if (Array.isArray(data)) data.forEach((item, index) => item?.tpl && add(file, item.tpl, `[${index}].tpl`))
     else if (data?.tpl) add(file, data.tpl, 'tpl')
   }
-  for (const file of walk(path.join(projectDir, 'content'), name => name.endsWith('.md'))) {
+  for (const file of contentFiles) {
     const body = frontMatter(fs.readFileSync(file, 'utf8'))
     const data = body && parse(body)
     if (data?.tpl) add(file, data.tpl, 'tpl')
@@ -117,26 +155,40 @@ function scan () {
   return results
 }
 
+function list (results, limit) {
+  for (const { file, found } of results) {
+    console.log(`- ${file} (${found.length})`)
+    for (const { path: where, text } of found.slice(0, limit)) {
+      console.log(`    ${where}: ${JSON.stringify(text.length > 60 ? `${text.slice(0, 57)}…` : text)}`)
+    }
+    if (found.length > limit) console.log(`    … ${found.length - limit} more (--all)`)
+  }
+}
+
 function main () {
   const results = scan()
+  const forms = results.forms
   const total = results.reduce((sum, item) => sum + item.found.length, 0)
+  const formTotal = forms.reduce((sum, item) => sum + item.found.length, 0)
+  const limit = args.has('--all') ? Infinity : 3
   if (args.has('--json')) {
-    console.log(JSON.stringify(results, null, 2))
-  } else if (total && args.has('--brief')) {
-    console.log(`\x1b[1;33mAuthored text outside content: ${total} values in ${results.length} files (run \`sh do content-check\`).\x1b[0m`)
-  } else if (total) {
-    const limit = args.has('--all') ? Infinity : 3
-    console.log(`\x1b[1;33mAuthored text outside content (advisory): ${total} values in ${results.length} files\x1b[0m`)
-    console.log('Move it to the page front matter or content/global.<lang>.yml, read it with get and declare it in data/customs.yml.')
-    for (const { file, found } of results) {
-      console.log(`- ${file} (${found.length})`)
-      for (const { path: where, text } of found.slice(0, limit)) {
-        console.log(`    ${where}: ${JSON.stringify(text.length > 60 ? `${text.slice(0, 57)}…` : text)}`)
-      }
-      if (found.length > limit) console.log(`    … ${found.length - limit} more (--all)`)
+    console.log(JSON.stringify([...results, ...forms.map(item => ({ ...item, kind: 'form-keys' }))], null, 2))
+  } else if (args.has('--brief')) {
+    if (total) console.log(`\x1b[1;33mAuthored text outside content: ${total} values in ${results.length} files (run \`sh do content-check\`).\x1b[0m`)
+    if (formTotal) console.log(`\x1b[1;33mForm keys that change with the language: ${formTotal} (run \`sh do content-check\`).\x1b[0m`)
+  } else {
+    if (formTotal) {
+      console.log(`\x1b[1;33mForm keys that change with the language (advisory): ${formTotal} in ${forms.length} files\x1b[0m`)
+      console.log('Submissions must use the same keys in every language: keep name fixed and give translated options a key.')
+      list(forms, limit)
     }
   }
-  if (total && args.has('--strict')) process.exit(1)
+  if (total && !args.has('--json') && !args.has('--brief')) {
+    console.log(`\x1b[1;33mAuthored text outside content (advisory): ${total} values in ${results.length} files\x1b[0m`)
+    console.log('Move it to the page front matter or content/global.<lang>.yml, read it with get and declare it in data/customs.yml.')
+    list(results, limit)
+  }
+  if ((total || formTotal) && args.has('--strict')) process.exit(1)
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url).pathname) main()

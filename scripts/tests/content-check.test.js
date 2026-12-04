@@ -56,3 +56,21 @@ test('the command scans sections, type templates and page tpl only', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('findFormKeys reports submission keys that change with the language', async () => {
+  const { findFormKeys } = await import('../content-check.js')
+  const inputs = [
+    { type: 'text', name: 'Nombre', label: '{{ get contact.name }}' },
+    { type: 'text', name: '{{ get contact.mail }}' },
+    { type: 'radio', name: 'Presupuesto', label: '{{ get budget.label }}', items: [{ label: '{{ get budget.a }}' }, { key: 'B', label: '{{ get budget.b }}' }, { label: '40-100' }] },
+    { type: 'checks', name: 'Estilo', label: '{{ get style.label }}', items: [{ label: 'Elegante' }, { key: 'Estilo ➡️ Original', label: '{{ get style.b }}' }] },
+    { type: 'hidden', name: 'Origen', label: '{{ get origin }}' }
+  ]
+  const found = findFormKeys({ boxes: [{ inputs }] }).map(item => item.path)
+  assert.deepEqual(found, [
+    'boxes[0].inputs[1].name',
+    'boxes[0].inputs[2].items[0]',
+    'boxes[0].inputs[3].items[0]',
+    'boxes[0].inputs[4].label'
+  ])
+})

@@ -42,6 +42,14 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.41.2 — 2026-12-04 — Claves de formulario por idioma, `remap` con `*` alineado y norma de `get` + `remap`
+
+**Impacto:** proyectos con varios idiomas y formularios con opciones traducidas (cambia lo que se envía, no lo que se ve), y proyectos con un `remap` de lista a lista (`boxes.*.a` → `boxes.*.b`) en el que alguna caja no tiene la clave de origen. No se conoce ningún proyecto afectado por esto último.
+
+- **Formularios.** Un formulario debe enviar las mismas claves en todos los idiomas. Son claves del envío `name`, la `key` de cada opción (una opción de radio o desplegable sin `key` envía su `label`; una de `checks` sin `key` envía `<etiqueta del campo> ➡️ <etiqueta de la opción>`), `show_if`, `req_if` y el `label` de un campo `hidden`. Van en un solo idioma, el que quiera recibir el cliente (normalmente el principal), y solo se traduce el `label` visible. `sh do content-check` avisa, en proyectos con varios idiomas, de un `name` escrito con `{{ get }}` y de opciones cuya etiqueta traducida acabaría en el envío. **Acción:** dar a esas opciones una `key` con el texto del idioma de envío (para `checks`, `Campo ➡️ Opción` si se quiere conservar la columna que ya se recibe).
+- **`remap` con `*`.** `from: boxes.*.a` + `to: boxes.*.b` se aplica ahora caja a caja. Antes los valores se juntaban en una lista sin huecos: si una caja no tenía `a`, los valores siguientes caían en la caja anterior, y un valor que fuera una lista (`links`) se aplanaba.
+- **Norma.** `AGENTS.md` y `README-ROOT.md` explican cómo combinar `get` con `remap` (copiar, mover, borrar, rutas anidadas, `*`; sin índices numéricos) y las claves de formulario. Ejemplo: `_examples/data/section/editable-team.yml`.
+
 ## 14.41.1 — 2026-12-04 — Anclas de sección con `get` y precisiones de la norma
 
 **Impacto:** proyectos cuya primera caja de una sección lee `title` o `hanchor` con `get` y que no fijan `id` (cambio visible en los anclas).

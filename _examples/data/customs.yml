@@ -49,3 +49,25 @@
     - var: img
     - var: title
     - var: md
+
+# Page fields read by data/section/editable-team.yml (remapped to title/sub/md there)
+- types: [ single ]
+  pages:
+  - contenido-editable
+  name: team
+  label: Equipo
+  widget: dict
+  fields:
+  - var: title
+  - name: people
+    label: Personas
+    widget: slice
+    fields:
+    - name: name
+      label: Nombre
+    - name: role
+      label: Puesto
+    - name: bio
+      label: Biografía
+      widget: md
+      required: false

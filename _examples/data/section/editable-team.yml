@@ -1,0 +1,20 @@
+# get + remap: the page keeps meaningful keys (people: name, role, bio) and the
+# section renames them inside each box (`*` keeps boxes without a bio in place).
+name: Example ➡️ Editable team
+id: team
+boxes:
+- get:
+  - from: team.title
+    to: title
+  - from: team.people
+    to: boxes
+  remap:
+  - from: boxes.*.name
+    to: boxes.*.title
+  - from: boxes.*.role
+    to: boxes.*.sub
+  - from: boxes.*.bio
+    to: boxes.*.md
+  box:
+    cols: 3
+    hn: h3
