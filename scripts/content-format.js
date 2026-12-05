@@ -8,6 +8,9 @@ Purpose: Keep authored YAML coherent with the CMS.
   2. Format: the same YAML the CMS writes (2 spaces, list items not indented
      under their key, plain strings, single quotes only when needed, no line
      folding, `|` for multiline text).
+  3. Page dates: top-level `date`, `mod` and `end` in front matter as the CMS
+     saves them, `YYYY-MM-DD HH:mm:ss` without quotes (a day alone gets 00:00:00).
+  4. `data/redirects.yml`: one inline object per rule, `- { from: /a ,  to: /b }`.
 Reads: data/customs.yml, data/section/*.yml, data/types/*.yml, data/**.yml,
 content/**.{md,yml,yaml}.
 Writes: Nothing unless --write. Every rewritten file is parsed again and must
@@ -223,12 +226,51 @@ function restyle (document) {
   })
 }
 
-export function formatYaml (file, yaml, options = {}) {
+const DATE_LINE = /^(date|mod|end):[ \t]+(['"]?)(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2})(:\d{2})?)?\2[ \t]*$/gm
+
+export function pageDates (yaml) {
+  return yaml.replace(DATE_LINE, (_, key, quote, day, time, seconds) => `${key}: ${day} ${time || '00:00'}${seconds || ':00'}`)
+}
+
+const inlineScalar = value => {
+  if (typeof value !== 'string') return String(value)
+  const plain = !/[,[\]{}\n]|: | #|:$/.test(value) && YAML.stringify(value, { lineWidth: 0 }).trimEnd() === value
+  return plain ? value : `'${value.replace(/'/g, "''")}'`
+}
+
+const commentCount = text => (text.match(/(^|\s)#/gm) || []).length
+
+// Redirect rules read best one per line
+function inlineRedirects (document, yaml) {
+  const list = document.contents
+  if (!YAML.isSeq(list) || !list.items.every(item => YAML.isMap(item) && item.items.every(pair => YAML.isScalar(pair.value)))) return null
+  const lines = []
+  const comment = text => { if (text != null) lines.push(...text.split('\n').map(line => `#${line}`)) }
+  comment(document.commentBefore)
+  comment(list.commentBefore)
+  for (const item of list.items) {
+    if (item.spaceBefore && lines.length) lines.push('')
+    comment(item.commentBefore)
+    comment(item.items[0]?.key?.commentBefore)
+    const pairs = item.items.map(pair => `${keyOf(pair)}: ${inlineScalar(typeof pair.value.value === 'bigint' ? Number(pair.value.value) : pair.value.value)}`)
+    lines.push(`- { ${pairs.join(' ,  ')} }`)
+  }
+  const out = `${lines.join('\n')}\n`
+  if (commentCount(out) < commentCount(yaml)) throw new Error('rewriting would lose comments')
+  return out
+}
+
+export function formatYaml (file, source, options = {}) {
+  const isPage = file.endsWith('.md')
+  const yaml = isPage && options.style !== false ? pageDates(source) : source
   const document = parse(yaml)
   if (!document.contents) return yaml
   if (options.order !== false) order(file, document)
   if (options.style !== false) restyle(document)
-  const out = document.toString(options.style === false ? { lineWidth: 0, indentSeq: false } : outputOptions)
+  let out = document.toString(options.style === false ? { lineWidth: 0, indentSeq: false } : outputOptions)
+  // The writer quotes timestamp-like strings; page dates stay unquoted
+  if (isPage && options.style !== false) out = pageDates(out)
+  if (options.style !== false && file.endsWith(`${path.sep}data${path.sep}redirects.yml`)) out = inlineRedirects(document, yaml) ?? out
   // customs.yml entries may swap places: compare them as a set
   const comparable = value => file.endsWith(`${path.sep}data${path.sep}customs.yml`) && Array.isArray(value)
     ? value.map(entry => JSON.stringify(entry, (_, item) => typeof item === 'bigint' ? String(item) : item)).sort()

@@ -785,13 +785,13 @@ divs:
     repeat: false
   wavy-alt:
     size: 1
-    repeat: true
+    repeat: false
   wavy-jump:
     size: 1
     repeat: false
   wavy-op:
     size: 1
-    repeat: true
+    repeat: false
   wavy-op-alt:
     size: 1
     repeat: false

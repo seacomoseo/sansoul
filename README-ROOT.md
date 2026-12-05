@@ -623,8 +623,10 @@ Para probar un diseño puedes escribir el texto en la sección; antes de publica
 Valen para proyectos nuevos y para refactorizar los existentes. Una refactorización no cambia las páginas generadas: compila antes y después y compara.
 
 - **El orden sigue a la página.** Los grupos de `data/customs.yml`, `content/global.<idioma>.yml` y el front matter van en el orden en que las secciones de `tpl.sections` los leen. Dentro de cada grupo, el contenido sigue el orden de campos de `data/customs.yml`, que es el que escribe el CMS: `id`/`hanchor`, `title`, `sub`, `url`, `label` y después las listas.
-- **YAML como lo escribe el CMS:** 2 espacios, los elementos de una lista sin indentar bajo su clave, sin comillas salvo que hagan falta (entonces simples), `|` para textos de varias líneas y sin estilo plegado ni en línea.
-- `sh do content-format` lista lo que no cumple las dos reglas anteriores y `--write` lo reescribe, sin permitir ningún cambio de datos.
+- **YAML como lo escribe el CMS:** 2 espacios, los elementos de una lista sin indentar bajo su clave, sin comillas salvo que hagan falta (entonces simples), `|` para textos de varias líneas y sin estilo plegado ni en línea (única excepción: las redirecciones).
+- **Fechas de página como las guarda el CMS:** `date`, `mod` y `end` van como `YYYY-MM-DD HH:mm:ss`, sin comillas (`date: 2025-08-15 00:00:00`).
+- **Una redirección por línea** en `data/redirects.yml`, como objeto en línea: `- { from: /qr ,  to: / }`. Si el CMS las guarda en bloque, `content-format` las devuelve a este formato.
+- `sh do content-format` lista lo que no cumple estas reglas de formato y `--write` lo reescribe, sin permitir ningún cambio de datos.
 - **Una sola fuente por lista.** Si el diseño usa los mismos elementos dos veces (tarjetas y sus modales), la lista vive una vez en el contenido, se trae entera con `get` y se adapta con `remap` y `set` (ejemplo en `AGENTS.md`).
 - **Claves con significado** (`services.title`, `services.boxes`), nunca posicionales ni repetidas (`box1`, `treatments.treatments`). El ancla de cada sección sale del contenido, una sola vez.
 - **Artículos como tipo de contenido** (`content/blog/`), listados con `list.type`, no tarjetas escritas a mano; cada uno con `date`, `sum`, `seo.title`, `seo.desc` y autor, sin `seo.noindex`. Si cambian las URL, redirecciones 301 en `data/redirects.yml` para cada idioma.

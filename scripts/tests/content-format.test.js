@@ -33,3 +33,25 @@ test('groups follow the page sections, fields follow customs and YAML matches th
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('page dates are unquoted full timestamps and redirects are inline', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sansoul-content-format-'))
+  const write = (name, value) => {
+    fs.mkdirSync(path.dirname(path.join(root, name)), { recursive: true })
+    fs.writeFileSync(path.join(root, name), value)
+  }
+  const read = name => fs.readFileSync(path.join(root, name), 'utf8')
+  const run = (...args) => spawnSync(process.execPath, [script, ...args], { cwd: root, encoding: 'utf8' })
+  try {
+    write('package.json', '{}')
+    fs.symlinkSync(path.join(engine, 'node_modules'), path.join(root, 'node_modules'))
+    write('content/blog/a.es.md', "---\ndate: '2025-08-15'\nmod: 2025-09-01 10:30\nend: \"2025-09-02 00:00:00\"\n---\n")
+    write('data/redirects.yml', '# old URLs\n- from: /qr\n  to: /\n- from: "/a,b"\n  to: /c/#d\n  status: 302\n')
+    assert.equal(run('--write').status, 0)
+    assert.equal(read('content/blog/a.es.md'), '---\ndate: 2025-08-15 00:00:00\nmod: 2025-09-01 10:30:00\nend: 2025-09-02 00:00:00\n---\n')
+    assert.equal(read('data/redirects.yml'), "# old URLs\n- { from: /qr ,  to: / }\n- { from: '/a,b' ,  to: /c/#d ,  status: 302 }\n")
+    assert.match(run().stdout, /0 file\(s\) to rewrite, 0 skipped/)
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})

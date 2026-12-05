@@ -115,7 +115,9 @@ Writing text directly in a section to look at a draft, take screenshots or inspe
 Apply them to new projects and when refactoring existing ones. A refactor must not change the rendered pages: build before and after and compare.
 
 - **Order follows the page.** Groups in `data/customs.yml`, `content/global.<lang>.yml` and page front matter follow the order in which the sections of `tpl.sections` read them. Inside a group the content follows the field order of `data/customs.yml`, which is the order the CMS writes: `id`/`hanchor`, `title`, `sub`, `url`, `label`, then lists (`boxes`, `items`). `sh do content-format` applies it (`--write`).
-- **YAML as the CMS writes it**, in `data/`, `content/*.yml` and Markdown front matter: 2 spaces, list items not indented under their key, no quotes unless needed (then single), `|` for multiline text, no folded or flow style. `sh do content-format --write` rewrites files and refuses any change of data.
+- **YAML as the CMS writes it**, in `data/`, `content/*.yml` and Markdown front matter: 2 spaces, list items not indented under their key, no quotes unless needed (then single), `|` for multiline text, no folded or flow style (only exception: redirect rules, below). `sh do content-format --write` rewrites files and refuses any change of data.
+- **Page dates as the CMS saves them.** `date`, `mod` and `end` are written `YYYY-MM-DD HH:mm:ss` without quotes (`date: 2025-08-15 00:00:00`). `content-format` completes and unquotes them.
+- **One redirect rule per line** in `data/redirects.yml`, as an inline object: `- { from: /qr ,  to: / }`. The CMS rewrites it in block style when it saves; `sh do content-format --write` restores it.
 - **One source per list.** When a design needs the same items twice (cards and their modals, a list and its anchors), keep one list in content (`treatments.boxes: [{id, icon, title, sub, md}]`), move it whole with `get` and shape each use with `remap` and `set`:
 
   ```yaml
