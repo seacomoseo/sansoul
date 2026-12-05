@@ -36,6 +36,7 @@ SanSoul commands (run from the project root):
   sh do local     Rebuild production on changes and serve localhost:1313 (+ local Worker on /api/*).
   sh do check     Run regression checks and build the site.
   sh do content-check [--all]  List author text written in sections/templates instead of content.
+  sh do content-format [--write]  Order custom keys like the page sections and write YAML like the CMS.
   sh do update    Update the engine, migrate and validate the project.
   sh do update --check  Inspect the update plan without changing the checkout.
   sh do up [message]    Commit everything, bring remote changes in and push.
@@ -88,6 +89,11 @@ if [ "$COMMAND" = up ] || [ "$COMMAND" = down ]; then
 ##################
 ## DEV COMMANDS ##
 ##################
+
+# Order custom keys like the page sections and write YAML like the CMS
+elif [ "$COMMAND" = content-format ]; then
+  shift
+  node "$CORE_DIR/scripts/content-format.js" "$@"
 
 # Report author text that belongs in content and data/customs.yml
 elif [ "$COMMAND" = content-check ]; then

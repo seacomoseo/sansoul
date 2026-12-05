@@ -42,6 +42,13 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.43.0 — 2026-12-05 — Convenciones de autoría, `sh do content-format` y `fade: hide`
+
+- `fade: hide` anula el degradado igual que `fade: null` en secciones, cajas, reseñas y menú (antes secciones y menú generaban la clase `bg-fade-hide`).
+- La animación de dibujo admite `--stroke-width` y `--stroke-offset`.
+- Nuevo `sh do content-format [--write]`: ordena los grupos de campos como las secciones de la página y escribe el YAML como el CMS, sin cambiar datos ni HTML.
+- Convenciones de autoría documentadas en `README-ROOT.md` y `AGENTS.md`. Aplicarlas a un proyecto existente es opcional.
+
 ## 14.42.1 — 2026-12-04 — Todo archivo de `content/` lleva su idioma
 
 **Impacto:** proyectos con algún archivo de `content/` sin idioma antes de la extensión (`pagina.md`, `global.yml`). No cambia nada de lo que se pinta.

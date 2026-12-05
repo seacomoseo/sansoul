@@ -50,7 +50,7 @@
         -}}
         {{- $bg_fade_color := "" -}}
         {{- $bg_fade_to    := "" -}}
-        {{- if .fade -}}
+        {{- if and .fade (ne .fade "hide") -}}
           {{- $bg_fade_color = print "bg-fade-" .fade -}}
           {{- $bg_fade_to    = print "bg-fade-" (.fade_to | default "r") -}}
         {{- end -}}
@@ -67,7 +67,7 @@
         -}}
 
         {{- /* REVIEW ITEM STYLE  */ -}}
-        {{- $alpha := and (.alpha | and (ne .alpha 100)) ($color | or .fade) -}}
+        {{- $alpha := and (.alpha | and (ne .alpha 100)) ($color | or (and .fade (ne .fade "hide"))) -}}
         {{- $alpha  = cond (not $alpha)        "" (print "--color-alpha:" .alpha) -}}
 
         {{- $review_style := slice $alpha -}}

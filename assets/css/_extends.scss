@@ -1,8 +1,8 @@
 %draw {
   stroke: var(--text);
   animation: draw var(--draw-duration) var(--draw-delay) both;
-  stroke-dasharray: 800%;
-  stroke-dashoffset: 800%;
+  stroke-dasharray: var(--stroke-offset, 800%);
+  stroke-dashoffset: var(--stroke-offset, 800%);
 }
 %draw-infinite {
   @extend %draw;

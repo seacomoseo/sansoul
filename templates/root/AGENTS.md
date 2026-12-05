@@ -110,6 +110,38 @@ Sections and templates are reusable design pieces; editors never touch them. Eve
 
 Writing text directly in a section to look at a draft, take screenshots or inspect the DOM is fine. Before anything reaches production, move it to content, declare its fields and run `sh do content-check`: it must report nothing, or only values you can justify. When converting an existing project, build before and after and compare the generated HTML: the conversion must not change the rendered pages.
 
+## Authoring conventions
+
+Apply them to new projects and when refactoring existing ones. A refactor must not change the rendered pages: build before and after and compare.
+
+- **Order follows the page.** Groups in `data/customs.yml`, `content/global.<lang>.yml` and page front matter follow the order in which the sections of `tpl.sections` read them. Inside a group the content follows the field order of `data/customs.yml`, which is the order the CMS writes: `id`/`hanchor`, `title`, `sub`, `url`, `label`, then lists (`boxes`, `items`). `sh do content-format` applies it (`--write`).
+- **YAML as the CMS writes it**, in `data/`, `content/*.yml` and Markdown front matter: 2 spaces, list items not indented under their key, no quotes unless needed (then single), `|` for multiline text, no folded or flow style. `sh do content-format --write` rewrites files and refuses any change of data.
+- **One source per list.** When a design needs the same items twice (cards and their modals, a list and its anchors), keep one list in content (`treatments.boxes: [{id, icon, title, sub, md}]`), move it whole with `get` and shape each use with `remap` and `set`:
+
+  ```yaml
+  boxes:
+  - box:
+      url: '#{{ set hash }}'        # each card opens its modal
+    get:
+    - from: treatments.boxes
+      to: boxes
+    remap:
+    - from: boxes.*.md              # the card does not show the long text
+    - from: boxes.*.id
+      to: boxes.*.hash              # kept for `set`, without giving the card that id
+  get:
+  - from: treatments.boxes          # the same items, complete, as modals
+    to: modals
+  ```
+
+  Design stays in the section (`box:`, `modal:` defaults); per-item data (icon, image, price, URL that differs per item) travels with the item, so editors add and remove items from the CMS.
+- **Meaningful keys.** `services.title`, `services.boxes`; never positional or repeated ones (`box1`, `box3`, `treatments.treatments`). Section anchors come from content (`get` of `<group>.id`), once.
+- **Lists from content types, not hand-made cards.** Articles live in a content type (`content/blog/`, `data/types/blog.yml`) and sections list them with `list.type`; the default author comes from `data/defaults.yml`. Every article has `date`, `sum`, `seo.title`, `seo.desc`, an author and no leftover `seo.noindex`; the author has `sum` and a short body. When URLs change, add 301 rules in `data/redirects.yml` for every language.
+- **Prefer engine options to custom SCSS**, and keep what remains in `assets/_custom.scss` scoped to the section anchors of every language.
+- **Languages say the same.** Prices, steps, services, contact data and structure match the main language in every translation; only the wording changes.
+- **`hide` cancels an inherited value** (`fade: hide`, `color: hide`, `bi: hide`, text and link keys): it renders like `null`, but the CMS keeps the key, so a default cannot come back.
+- **Images added to a project**, as a general rule and not a strict one, match the CMS upload settings: WebP, quality 85, at most 2048×2048, SVG untouched, slugified file name. Language variants end in the language code (`photo-en.svg`).
+
 ## Main data APIs
 
 - In Hugo and deployment configuration, write booleans as `true` or `false`.
