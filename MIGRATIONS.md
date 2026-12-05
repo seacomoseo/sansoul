@@ -42,6 +42,10 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.44.1 — 2026-12-05 — Redirecciones sin doble espacio
+
+- El formato en línea es `- { from: /a, to: /b }`. `sh do content-format --write` lo aplica.
+
 ## 14.44.0 — 2026-12-05 — Fechas de página, redirecciones en línea y divisores ondulados
 
 - `sh do content-format` escribe `date`, `mod` y `end` como `YYYY-MM-DD HH:mm:ss` sin comillas y las reglas de `data/redirects.yml` como un objeto en línea por regla. Aplicarlo es opcional.

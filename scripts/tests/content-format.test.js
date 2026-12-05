@@ -49,7 +49,7 @@ test('page dates are unquoted full timestamps and redirects are inline', () => {
     write('data/redirects.yml', '# old URLs\n- from: /qr\n  to: /\n- from: "/a,b"\n  to: /c/#d\n  status: 302\n')
     assert.equal(run('--write').status, 0)
     assert.equal(read('content/blog/a.es.md'), '---\ndate: 2025-08-15 00:00:00\nmod: 2025-09-01 10:30:00\nend: 2025-09-02 00:00:00\n---\n')
-    assert.equal(read('data/redirects.yml'), "# old URLs\n- { from: /qr ,  to: / }\n- { from: '/a,b' ,  to: /c/#d ,  status: 302 }\n")
+    assert.equal(read('data/redirects.yml'), "# old URLs\n- { from: /qr, to: / }\n- { from: '/a,b', to: /c/#d, status: 302 }\n")
     assert.match(run().stdout, /0 file\(s\) to rewrite, 0 skipped/)
   } finally {
     fs.rmSync(root, { recursive: true, force: true })

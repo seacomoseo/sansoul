@@ -10,7 +10,7 @@ Purpose: Keep authored YAML coherent with the CMS.
      folding, `|` for multiline text).
   3. Page dates: top-level `date`, `mod` and `end` in front matter as the CMS
      saves them, `YYYY-MM-DD HH:mm:ss` without quotes (a day alone gets 00:00:00).
-  4. `data/redirects.yml`: one inline object per rule, `- { from: /a ,  to: /b }`.
+  4. `data/redirects.yml`: one inline object per rule, `- { from: /a, to: /b }`.
 Reads: data/customs.yml, data/section/*.yml, data/types/*.yml, data/**.yml,
 content/**.{md,yml,yaml}.
 Writes: Nothing unless --write. Every rewritten file is parsed again and must
@@ -253,7 +253,7 @@ function inlineRedirects (document, yaml) {
     comment(item.commentBefore)
     comment(item.items[0]?.key?.commentBefore)
     const pairs = item.items.map(pair => `${keyOf(pair)}: ${inlineScalar(typeof pair.value.value === 'bigint' ? Number(pair.value.value) : pair.value.value)}`)
-    lines.push(`- { ${pairs.join(' ,  ')} }`)
+    lines.push(`- { ${pairs.join(', ')} }`)
   }
   const out = `${lines.join('\n')}\n`
   if (commentCount(out) < commentCount(yaml)) throw new Error('rewriting would lose comments')
