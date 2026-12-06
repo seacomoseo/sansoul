@@ -42,6 +42,12 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.45.0 — 2026-12-06 — Más convenciones de autoría para el contenido editable
+
+- Documentadas en `README-ROOT.md` y `AGENTS.md`: listas como arrays (nunca `box1`, `box2`), sin niveles intermedios salvo el grupo de cada sección, un grupo por tipo de sección compartido entre páginas (`hero`, `contact`, `form`…), textos comunes de un tipo en un objeto global con su nombre, `var: <clave>` para las listas e imágenes del motor y `boxes` declarado a mano, hero sin `id` y `footer` al final.
+- `{{ get x }}` no se resuelve dentro de un valor que `get` trae del contenido; la documentación lo aclara.
+- Aplicarlas a un proyecto existente es opcional. Si lo haces, compila antes y después y compara el HTML.
+
 ## 14.44.1 — 2026-12-05 — Redirecciones sin doble espacio
 
 - El formato en línea es `- { from: /a, to: /b }`. `sh do content-format --write` lo aplica.
