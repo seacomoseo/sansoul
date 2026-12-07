@@ -6,7 +6,9 @@ Side effects: None.
 Contract (flat params, 14.0.0): project (optional, 14.14.0: Vault name used by
   `sh do new` for the Cloudflare account and Drive files), owner, repo, worker (default repo), netlify
   (optional mirror site), domain (optional; default the baseURL host),
-  worker_vars (optional map of Worker environment variables),
+  worker_vars (optional map of Worker environment variables), legacy (optional,
+  14.46.0: `true` marks a historical project that no batch or CI step may
+  touch beyond its own deploy, e.g. no mail verifications),
   netlify_form_proxies (optional ordered list of Netlify form rewrites).
 */
 import fs from 'node:fs'
@@ -36,7 +38,8 @@ export function readProject (projectDir = process.cwd()) {
     netlify: text(params.netlify),
     netlifyFormProxies: params.netlify_form_proxies ?? [],
     domain: text(params.domain) || host,
-    workerVars: params.worker_vars || {}
+    workerVars: params.worker_vars || {},
+    legacy: params.legacy === true
   }
   const errors = []
   if (!GITHUB_NAME.test(owner)) errors.push('params.owner must name the GitHub owner')

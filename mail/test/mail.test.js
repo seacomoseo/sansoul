@@ -701,6 +701,10 @@ describe('fallback chain (14.32)', () => {
     const listed = summary.body.accounts.find(account => account.id === 'seacomoseo')
     assert.deepEqual([listed.provider, listed.source, listed.fallback, listed.shared], ['resend', 'secret', true, true])
     assert.equal(JSON.stringify(summary.body).includes(RESEND_KEY), false)
+    // The panel shows the chain that really sends and the real Drive account (14.46.0).
+    assert.deepEqual(summary.body.chain, ['cloudflare', 'seacomoseo', 'main'])
+    assert.deepEqual(summary.body.effective['forms.owner'], { id: 'cloudflare', source: 'fallback' })
+    assert.deepEqual(summary.body.effective.drive, { id: 'main', source: 'variable' })
   })
 
   test('without any chain FORMS_GMAIL_DEFAULT is not a fallback of an explicit route', async () => {

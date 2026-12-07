@@ -110,13 +110,23 @@ Resend recibe el id del trabajo como `Idempotency-Key`: un reintento del mismo t
   terminar. Cloudflare añade solo `cf-bounce.<dominio>` (MX y SPF) y `cf-bounce._domainkey`, y `_dmarc` solo si no
   existe. No toca el MX ni el SPF de la raíz, así que convive con Email Routing, Brevo, SMTP2GO y Resend.
 - Escribe `MAIL_CLOUDFLARE: forms@<dominio>` en `params.worker_vars` de `hugo.yml`.
-- Compara los destinatarios de los formularios (`worker/forms.generated.js`) con las direcciones verificadas de la
-  cuenta. Los que faltan reciben por la cuenta compartida. Con `--verify-mails`, Cloudflare les envía su correo de
-  verificación. Es un correo al cliente, así que solo se hace con su permiso.
+- Compara los destinatarios de los avisos (formularios de `worker/forms.generated.js` y `COMMERCE_NOTIFY_TO`) con las
+  direcciones verificadas de la cuenta. Los que faltan reciben por la cuenta compartida. Con `--verify-mails`,
+  Cloudflare les envía su correo de verificación (plantilla fija de Cloudflare, no personalizable).
 - Crea en Resend una clave `sending_access` limitada a `sends.seacomoseo.com` y la guarda en el secreto `MAIL_SHARED`
   del Worker (`--rotate` la renueva y borra la anterior). Necesita `resend-seacomoseo.env` (`RESEND_API_KEY` con
   acceso completo) en los secretos de los agentes.
 - Sin la zona en la cuenta del proyecto, solo prepara la cuenta compartida.
+- Los proyectos con `params.legacy: true` (históricos) quedan sin tocar.
+
+### Verificación en cada build (14.46.0)
+
+Tras desplegar, la CI (`scripts/mail-verify.js`) hace la misma comparación y pide a Cloudflare la verificación de las
+direcciones nuevas: el cliente recibe un único correo de Cloudflare por dirección. Las pendientes siguen en la lista
+de la cuenta y no se vuelven a pedir. Se salta los proyectos `legacy` y los que no tienen `MAIL_CLOUDFLARE`, y nunca
+falla el build. Necesita que el token de CI tenga Email Routing Addresses (lectura y escritura): `sh do new --only
+ci-token --apply` rota los tokens a los que les falta un permiso. El panel «Correo» guarda cuentas emisoras, no
+destinatarios, así que no hay más direcciones que verificar.
 
 Límites (30/11/2026): Cloudflare Email Sending está en beta. Las cuentas nuevas empiezan con un tope diario prudente
 que va subiendo, sin cifra publicada. Los envíos a direcciones verificadas son gratis y no cuentan para la cuota.

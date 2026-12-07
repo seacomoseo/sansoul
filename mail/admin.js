@@ -9,8 +9,8 @@ import { validAddress } from '../forms/mime.js'
 import { connectRef, googleConfigured, grantKeyConfigured, startConnect } from '../forms/grants.js'
 import { driveEnabled } from '../forms/intake.js'
 import { hitRate, requireDatabase } from '../forms/store.js'
-import { ACCOUNT_ID, accountProvider, deleteAccount, fallbackIds, listAccounts, loadRoutes, recordTest, renameGmail, resolveAccountId, saveAccount, saveRoutes } from './accounts.js'
-import { DRIVE_KIND, mailKinds } from './kinds.js'
+import { ACCOUNT_ID, accountProvider, deleteAccount, fallbackIds, listAccounts, loadRoutes, recordTest, renameGmail, resolveAccountChain, resolveAccountId, saveAccount, saveRoutes } from './accounts.js'
+import { DEFAULT_ROUTE, DRIVE_KIND, mailKinds } from './kinds.js'
 
 const DAY_MS = 24 * 3600 * 1000
 const TESTS_PER_DAY = 20
@@ -36,7 +36,11 @@ async function summary (db, env) {
     effective[kind.id] = await resolveAccountId(env, kind.id, { fallback: kindFallback(env, kind.id), routes })
   }
   const owner = accounts.find(account => account.id === effective['forms.owner']?.id)
-  effective[DRIVE_KIND] = routes[DRIVE_KIND] ? { id: routes[DRIVE_KIND], source: 'route' } : owner?.provider === 'gmail' ? { id: owner.id, source: 'forms.owner' } : null
+  // Same order as driveAuthority (mail/index.js): route, the notices account if
+  // it is Gmail, then FORMS_GMAIL_DEFAULT behind a fallback chain.
+  const fallbacks = fallbackIds(env)
+  const variableDrive = env.FORMS_GMAIL_DEFAULT && fallbacks.length && await accountProvider(env, env.FORMS_GMAIL_DEFAULT) === 'gmail'
+  effective[DRIVE_KIND] = routes[DRIVE_KIND] ? { id: routes[DRIVE_KIND], source: 'route' } : owner?.provider === 'gmail' ? { id: owner.id, source: 'forms.owner' } : variableDrive ? { id: env.FORMS_GMAIL_DEFAULT, source: 'variable' } : null
   const [unconfigured, sent] = (await db.batch([
     db.prepare("SELECT COUNT(*) AS n FROM forms_jobs WHERE state = 'held' AND last_error = ?").bind(UNCONFIGURED),
     db.prepare(`SELECT COALESCE(json_extract(sent_via, '$.ref'), json_extract(authority, '$.ref')) AS ref, COUNT(*) AS sent FROM forms_jobs
@@ -46,7 +50,9 @@ async function summary (db, env) {
     accounts: accounts.map(account => ({ ...account, sent24h: sent.find(row => row.ref === account.id)?.sent || 0 })),
     routes,
     effective,
-    fallbacks: fallbackIds(env),
+    fallbacks,
+    // What sends when nothing is chosen: the fallback chain, closed by FORMS_GMAIL_DEFAULT.
+    chain: (await resolveAccountChain(env, DEFAULT_ROUTE, { routes: {} })).map(item => item.id),
     kinds: mailKinds().map(kind => ({ id: kind.id, label: kind.label, group: kind.group, gmailOnly: kind.gmailOnly })),
     hold: env.FORMS_PROVIDER === 'hold',
     formsDriveEnabled: driveEnabled(env),

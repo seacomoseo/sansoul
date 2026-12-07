@@ -1070,7 +1070,11 @@ manual lanzan el workflow `SanSoul`, que ejecuta `core/ci/run` en un solo job:
    (siguiente apartado).
 
 El token de CI es **de cuenta** (Workers Scripts, D1 y Workers KV en escritura;
-Account Settings en lectura), nunca un token personal. Los secretos del Worker
+Account Settings en lectura; Email Routing Addresses para verificar los destinatarios
+de los avisos, ver `core/mail/README.md`), nunca un token personal. Tras el despliegue,
+si hay `MAIL_CLOUDFLARE`, el CI pide a Cloudflare la verificación de los destinatarios
+nuevos (una vez por dirección). `params.legacy: true` marca un proyecto histórico y lo
+deja fuera de esas verificaciones. Los secretos del Worker
 (`FORMS_ADMIN_TOKEN`, credenciales de Gmail…) se cargan una vez con
 `wrangler secret put` y sobreviven a los despliegues; las variables no secretas van
 en `params.worker_vars`. Con formularios, un cron del Worker cada 15 minutos

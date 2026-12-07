@@ -92,6 +92,10 @@ if [ -n "${CLOUDFLARE_API_TOKEN:-}" ]; then
     # The message lets the Netlify catch-up see which commit the Worker runs.
     wrangler deploy --config worker/wrangler.jsonc --message "SanSoul ${GITHUB_SHA:-$(git rev-parse HEAD)}"
     end
+    # Cloudflare Email Sending only delivers to verified addresses: ask for the new ones.
+    step 'Mail recipients (Cloudflare verification)'
+    node "$CORE_DIR/scripts/mail-verify.js" "${RUNNER_TEMP:-/tmp}/sansoul-worker.json" || printf '::warning::Mail recipients verification failed (the shared fallback keeps sending).\n'
+    end
   fi
   # 5. Netlify mirror (params.netlify): same public/, /api/* signed to the Worker.
   step 'Netlify mirror'

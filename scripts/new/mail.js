@@ -3,15 +3,17 @@ Purpose: `mail` step (14.32). Leaves the site mail chain ready (mail/README.md):
   1. Cloudflare Email Sending from the project's own domain: onboards the zone
      for sending (Cloudflare adds its cf-bounce records itself), sets
      params.worker_vars.MAIL_CLOUDFLARE (forms@<zone>) in hugo.yml, which
-     adds the MAIL_SEND binding on the next deploy, and compares the form
-     recipients with the verified destination addresses of the account (on
+     adds the MAIL_SEND binding on the next deploy, and compares the site
+     recipients (forms and COMMERCE_NOTIFY_TO) with the verified destination
+     addresses of the account (on
      Workers Free only those receive Cloudflare mail; the rest go through the
      shared fallback). --verify-mails sends Cloudflare's verification email to
      the missing ones: it is an email to the client, so only with approval.
+     From 14.46.0 the CI does the same on every build (scripts/mail-verify.js).
   2. Shared fallback: the Worker secret MAIL_SHARED with the agency's Resend
      account and a sending-only API key per project, limited to its domain.
   Needs the zone in the project's own Cloudflare account; without it only the
-  shared fallback is set up.
+  shared fallback is set up. params.legacy projects are left untouched.
 Credentials: CLOUDFLARE_TOKEN_MANAGER or secrets file
   cloudflare-account-token-manager (creates a one-hour account token for Email
   Sending and Email Routing addresses, deleted at the end);
@@ -21,8 +23,11 @@ Credentials: CLOUDFLARE_TOKEN_MANAGER or secrets file
 import fs from 'node:fs'
 import path from 'node:path'
 import { parse } from 'yaml'
+import { recipientsReport, siteRecipients } from '../mail-recipients.js'
 import { bearer, hasSecret, http, secret } from './lib.js'
 import { editYaml } from './repo.js'
+
+export { formRecipients, recipientsReport } from '../mail-recipients.js'
 
 const CF = 'https://api.cloudflare.com/client/v4'
 const RESEND = 'https://api.resend.com'
@@ -40,25 +45,6 @@ const PERMISSIONS = {
 }
 
 export const senderFor = zone => `forms@${zone}`
-
-// Owner recipients of every Worker form, from the generated manifest.
-export function formRecipients (dir) {
-  const file = path.join(dir || '', 'worker', 'forms.generated.js')
-  if (!dir || !fs.existsSync(file)) return null
-  const text = fs.readFileSync(file, 'utf8').replace(/^[\s\S]*?export const manifest = /, '')
-  const manifest = JSON.parse(text.trim().replace(/;?\s*$/, ''))
-  return [...new Set(Object.values(manifest.specs || {}).flatMap(spec => spec.to || []).map(to => to.toLowerCase()))].sort()
-}
-
-export function recipientsReport (recipients, addresses) {
-  const verified = new Set(addresses.filter(a => a.verified).map(a => a.email.toLowerCase()))
-  const waiting = new Set(addresses.filter(a => !a.verified).map(a => a.email.toLowerCase()))
-  return {
-    verified: recipients.filter(to => verified.has(to)),
-    waiting: recipients.filter(to => waiting.has(to)),
-    missing: recipients.filter(to => !verified.has(to) && !waiting.has(to))
-  }
-}
 
 async function temporaryToken (ctx, zoneId) {
   const auth = bearer(secret('CLOUDFLARE_TOKEN_MANAGER', 'cloudflare-account-token-manager'))
@@ -95,9 +81,9 @@ async function cloudflareSending (ctx, user, vars) {
       if (!ctx.changed.includes('hugo.yml')) ctx.changed.push('hugo.yml')
       ctx.done(`hugo.yml MAIL_CLOUDFLARE = ${sender} (el próximo despliegue añade el binding MAIL_SEND)`)
     }
-    const recipients = formRecipients(ctx.dir)
-    if (!recipients) return ctx.warn('destinatarios de los formularios: falta worker/forms.generated.js (hacer un build y repetir el paso)')
-    if (!recipients.length) return ctx.done('sin formularios del Worker: nada que verificar')
+    const recipients = siteRecipients(ctx.dir, vars)
+    if (!recipients) return ctx.warn('destinatarios de los avisos: falta worker/forms.generated.js (hacer un build y repetir el paso)')
+    if (!recipients.length) return ctx.done('sin destinatarios de avisos: nada que verificar')
     const addresses = (await http(`${CF}/accounts/${ctx.cfAccount}/email/routing/addresses?per_page=50`, { headers: token.headers })).data.result
     const report = recipientsReport(recipients, addresses)
     if (report.verified.length) ctx.done(`verificados en Cloudflare (reciben por Cloudflare): ${report.verified.join(', ')}`)
@@ -144,7 +130,9 @@ export default {
   async run (ctx) {
     if (!ctx.cfAccount) return ctx.todo('correo: falta la cuenta de Cloudflare (ejecutar junto al paso cloudflare)')
     const user = bearer(secret('CLOUDFLARE_USER_TOKEN', 'cloudflare-user-token'))
-    const vars = ctx.dir && fs.existsSync(path.join(ctx.dir, 'hugo.yml')) ? parse(fs.readFileSync(path.join(ctx.dir, 'hugo.yml'), 'utf8'))?.params?.worker_vars || {} : {}
+    const params = ctx.dir && fs.existsSync(path.join(ctx.dir, 'hugo.yml')) ? parse(fs.readFileSync(path.join(ctx.dir, 'hugo.yml'), 'utf8'))?.params || {} : {}
+    if (params.legacy === true) return ctx.done('proyecto legacy (params.legacy): correo sin tocar')
+    const vars = params.worker_vars || {}
     await cloudflareSending(ctx, user, vars)
     await sharedFallback(ctx, user)
   }

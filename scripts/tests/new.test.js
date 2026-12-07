@@ -13,6 +13,9 @@ import { findAccount, hosts, production, renamable, sameName } from '../new/clou
 import { domainTabs, historyPlan, projectFormIds } from '../new/forms-history.js'
 import { callbackUri, grantKey, missingSecrets, SECRETS } from '../new/gmail.js'
 import { formRecipients, recipientsReport, senderFor } from '../new/mail.js'
+import { outdated, PERMISSIONS } from '../new/ci-token.js'
+import { siteRecipients } from '../mail-recipients.js'
+import { verifyRecipients } from '../mail-verify.js'
 
 const quiet = fn => {
   const log = console.log
@@ -456,4 +459,57 @@ test('mail step: after gmail and before publish; recipients against verified add
   assert.deepEqual(recipients, ['info@acme.es', 'otra@acme.es', 'tercera@acme.es'])
   const report = recipientsReport(recipients, [{ email: 'info@acme.es', verified: '2026-01-01' }, { email: 'Otra@acme.es', verified: null }])
   assert.deepEqual(report, { verified: ['info@acme.es'], waiting: ['otra@acme.es'], missing: ['tercera@acme.es'] })
+})
+
+test('site recipients add COMMERCE_NOTIFY_TO to the form recipients', t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sansoul-mail-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  assert.equal(siteRecipients(dir, { COMMERCE_NOTIFY_TO: 'tienda@acme.es' }), null)
+  fs.mkdirSync(path.join(dir, 'worker'))
+  fs.writeFileSync(path.join(dir, 'worker', 'forms.generated.js'), 'export const manifest = {"specs":{"a":{"to":["info@acme.es"]}}}\n')
+  assert.deepEqual(siteRecipients(dir, { COMMERCE_NOTIFY_TO: ' Tienda@acme.es, info@acme.es,mal ' }), ['info@acme.es', 'tienda@acme.es'])
+})
+
+test('ci-token: a token without a current permission is outdated', () => {
+  const policy = ids => ({ policies: [{ permission_groups: ids.map(id => ({ id })) }] })
+  assert.equal(outdated(policy(PERMISSIONS)), false)
+  assert.equal(outdated(policy(PERMISSIONS.slice(0, 4))), true)
+  // Without policies in the listing nothing is known: never rotate in a loop.
+  assert.equal(outdated({ name: 'CI acme/site (Achu)' }), false)
+})
+
+test('CI mail verification: legacy and unset projects untouched; only new addresses requested once', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sansoul-verify-'))
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+  fs.mkdirSync(path.join(dir, 'worker'))
+  fs.writeFileSync(path.join(dir, 'worker', 'forms.generated.js'), 'export const manifest = {"specs":{"a":{"to":["info@acme.es","nueva@acme.es"]}}}\n')
+  const hugo = extra => fs.writeFileSync(path.join(dir, 'hugo.yml'), `baseURL: https://acme.es\nparams:\n  owner: acme\n  repo: site\n${extra}`)
+  const calls = []
+  let status = 200
+  const fetch = async (url, init) => {
+    calls.push([init.method, url, init.body])
+    if (status !== 200) return new Response(JSON.stringify({ success: false, errors: [{ code: 10000, message: 'Authentication error' }] }), { status })
+    if (init.method === 'POST') return Response.json({ success: true, result: {} })
+    const page = new URL(url).searchParams.get('page')
+    const result = page === '1' ? [{ email: 'info@acme.es', verified: '2026-01-01' }] : [{ email: 'tienda@acme.es', verified: null }]
+    return Response.json({ success: true, result, result_info: { total_pages: 2 } })
+  }
+  const logs = []
+  const run = () => verifyRecipients({ dir, account: 'acc', token: 't', fetch, log: line => logs.push(line) })
+  hugo('  legacy: true\n  worker_vars:\n    MAIL_CLOUDFLARE: forms@acme.es\n')
+  await run()
+  hugo('  worker_vars:\n    FORMS_PROVIDER: worker\n')
+  await run()
+  assert.equal(calls.length, 0)
+  assert.match(logs.join('\n'), /legacy[\s\S]*MAIL_CLOUDFLARE/)
+  hugo('  worker_vars:\n    MAIL_CLOUDFLARE: forms@acme.es\n    COMMERCE_NOTIFY_TO: tienda@acme.es\n')
+  const report = await run()
+  assert.deepEqual(report, { verified: ['info@acme.es'], waiting: ['tienda@acme.es'], missing: ['nueva@acme.es'] })
+  assert.deepEqual(calls.filter(c => c[0] === 'POST').map(c => JSON.parse(c[2])), [{ email: 'nueva@acme.es' }])
+  assert.equal(calls.filter(c => c[0] === 'GET').length, 2)
+  status = 403
+  calls.length = 0
+  await run()
+  assert.match(logs.at(-1), /ci-token --apply/)
+  assert.equal(calls.filter(c => c[0] === 'POST').length, 0)
 })

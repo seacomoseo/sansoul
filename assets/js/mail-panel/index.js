@@ -75,6 +75,7 @@ const T = {
     filesSetup: 'Para usar Drive, conecta Gmail y úsala para avisos de formularios, o elige una cuenta de Drive en el reparto avanzado.',
     none: '— Ninguna —',
     variableDefault: id => `${id} (variable del Worker FORMS_GMAIL_DEFAULT)`,
+    chainDefault: names => `Automática: ${names}`,
     effective: (id, source) => id ? `En uso: ${id}${source ? ` (${source})` : ''}` : 'En uso: ninguna',
     sources: { fallback: 'respaldo automático', route: 'elegida aquí', default: 'por defecto', variable: 'variable del Worker', form: 'formulario', 'forms.owner': 'la de avisos de formularios' },
     routesSaved: 'Reparto guardado.',
@@ -154,6 +155,7 @@ const T = {
     filesSetup: 'To use Drive, connect Gmail and use it for form notices, or choose an account for Drive under advanced routing.',
     none: '— None —',
     variableDefault: id => `${id} (Worker variable FORMS_GMAIL_DEFAULT)`,
+    chainDefault: names => `Automatic: ${names}`,
     effective: (id, source) => id ? `In use: ${id}${source ? ` (${source})` : ''}` : 'In use: none',
     sources: { fallback: 'automatic fallback', route: 'chosen here', default: 'default', variable: 'Worker variable', form: 'form', 'forms.owner': 'the form notices one' },
     routesSaved: 'Routing saved.',
@@ -256,6 +258,16 @@ const accountOptions = (accounts, selected, first) => [
 ]
 
 const variableListed = s => Boolean(s.variables.FORMS_GMAIL_DEFAULT) && s.accounts.some(account => account.id === s.variables.FORMS_GMAIL_DEFAULT)
+const chainNames = (s, ids) => ids.map(id => accountName(s.accounts.find(account => account.id === id) || { sender: id })).join(' → ')
+
+// With a fallback chain nothing chosen means the chain (FORMS_GMAIL_DEFAULT is only
+// its last link); without one, the Worker variable is the default as before.
+function defaultOptions (s, routes) {
+  if (s.fallbacks?.length) return accountOptions(s.accounts, routes.default || '', T.chainDefault(chainNames(s, s.chain || s.fallbacks)))
+  // The Worker variable often names an account that is already listed (the secret one):
+  // offering it twice (variable and account) only confuses, so the account stands for it.
+  return accountOptions(s.accounts, routes.default || (variableListed(s) ? s.variables.FORMS_GMAIL_DEFAULT : ''), variableListed(s) ? null : (s.variables.FORMS_GMAIL_DEFAULT ? T.variableDefault(s.variables.FORMS_GMAIL_DEFAULT) : T.none))
+}
 
 function banners () {
   const s = state.summary
@@ -376,10 +388,8 @@ function routingSection () {
       s.formsDriveEnabled !== false && !driveAccount && s.google.configured ? h('p', {}, T.filesSetup) : null) : null) : null)
   return h('section', {},
     h('h3', {}, T.routing),
-    // The Worker variable often names an account that is already listed (the secret one):
-    // offering it twice (variable and account) only confuses, so the account stands for it.
-    field(T.defaultAccount, h('select', { class: 'select', onchange: event => { routes.default = event.target.value } }, ...accountOptions(s.accounts, routes.default || (variableListed(s) ? s.variables.FORMS_GMAIL_DEFAULT : ''), variableListed(s) ? null : (s.variables.FORMS_GMAIL_DEFAULT ? T.variableDefault(s.variables.FORMS_GMAIL_DEFAULT) : T.none))), { hint: T.defaultHint }),
-    s.fallbacks?.length ? h('p', { class: 'muted small' }, `${T.fallbackHint} ${s.fallbacks.map(id => accountName(s.accounts.find(account => account.id === id) || { sender: id })).join(' → ')}`) : null,
+    field(T.defaultAccount, h('select', { class: 'select', onchange: event => { routes.default = event.target.value } }, ...defaultOptions(s, routes)), { hint: T.defaultHint }),
+    s.fallbacks?.length ? h('p', { class: 'muted small' }, `${T.fallbackHint} ${chainNames(s, s.chain || s.fallbacks)}`) : null,
     h('details', { open: state.advanced, ontoggle: event => { state.advanced = event.target.open } },
       h('summary', {}, T.advanced),
       h('div', { class: 'route-groups' }, sections)),

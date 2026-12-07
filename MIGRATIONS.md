@@ -42,6 +42,13 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.46.0 — 2026-12-07 — Verificación de destinatarios en la CI, marca legacy y cadena real en «Correo»
+
+- La CI pide a Cloudflare, tras cada despliegue, la verificación de los destinatarios nuevos de los avisos (formularios y `COMMERCE_NOTIFY_TO`) cuando el proyecto tiene `MAIL_CLOUDFLARE`. Una sola vez por dirección; nunca falla el build.
+- El token de CI necesita Email Routing Addresses: `sh do new --only ci-token --apply` (desde el VPS) rota los tokens antiguos. Sin rotar, la CI solo deja un aviso y los correos siguen por la cuenta compartida.
+- `params.legacy: true` en `hugo.yml` marca un proyecto histórico: ni la CI ni `sh do new --only mail` tocan su correo.
+- El panel «Correo» muestra la cadena que envía de verdad (Cloudflare → cuenta compartida → `FORMS_GMAIL_DEFAULT`) y la cuenta real de Drive.
+
 ## 14.45.1 — 2026-12-06 — `steps` también con `var`
 
 - `steps` se suma a las listas del motor que se declaran en `data/customs.yml` solo con `var: steps`.
