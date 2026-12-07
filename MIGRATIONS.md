@@ -42,6 +42,10 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.46.1 — 2026-12-07 — Color del botón de WhatsApp con el icono en línea
+
+- **Cambio visible:** un botón `whatsapp` con el icono `brand:whatsapp-o` vuelve a salir verde oscuro (`#128c7e`, hover `#25d366`) también cuando el icono va en línea en la página (`href="#brand-whatsapp-o"`); antes solo pasaba con el sprite externo y en línea salía `#25d366`. Sin acciones en el proyecto.
+
 ## 14.46.0 — 2026-12-07 — Verificación de destinatarios en la CI, marca legacy y cadena real en «Correo»
 
 - La CI pide a Cloudflare, tras cada despliegue, la verificación de los destinatarios nuevos de los avisos (formularios y `COMMERCE_NOTIFY_TO`) cuando el proyecto tiene `MAIL_CLOUDFLARE`. Una sola vez por dirección; nunca falla el build.

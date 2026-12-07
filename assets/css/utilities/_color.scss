@@ -354,10 +354,10 @@ or variables.$is-cta-turn-text {
   --active-in: #fff;
 }
 
-.whatsapp:where(:has([href$=".svg#brand-whatsapp-o"])) {
+.whatsapp:where(:has([href$="#brand-whatsapp-o"])) {
   --base: #128c7e;
   --hover: #25d366;
 }
-.icon:has([href$=".svg#brand-whatsapp-o"]) {
+.icon:has([href$="#brand-whatsapp-o"]) {
   opacity: 1;
 }
