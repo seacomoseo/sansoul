@@ -629,7 +629,7 @@ Valen para proyectos nuevos y para refactorizar los existentes. Una refactorizac
 - **Fechas de página como las guarda el CMS:** `date`, `mod` y `end` van como `YYYY-MM-DD HH:mm:ss`, sin comillas (`date: 2025-08-15 00:00:00`).
 - **Una redirección por línea** en `data/redirects.yml`, como objeto en línea: `- { from: /qr, to: / }`. Si el CMS las guarda en bloque, `content-format` las devuelve a este formato.
 - `sh do content-format` lista lo que no cumple estas reglas de formato y `--write` lo reescribe, sin permitir ningún cambio de datos.
-- **Una sola fuente por lista.** Si el diseño usa los mismos elementos dos veces (tarjetas y sus modales), la lista vive una vez en el contenido, se trae entera con `get` y se adapta con `remap` y `set` (ejemplo en `AGENTS.md`).
+- **Una sola fuente por lista.** Si el diseño usa los mismos elementos dos veces (tarjetas y sus modales), la lista vive una vez en el contenido, se trae entera con `get` y se adapta con `remap` y `set` (ejemplo en [Valores hermanos con set](#valores-hermanos-con-set)). Un enlace que solo repite el `id` del elemento con `#` delante no se guarda en el contenido ni se declara en `data/customs.yml`: lo construye la sección con `set`. `sh do content-check` lo avisa.
 - **Claves con significado** (`services.title`, `services.boxes`), nunca posicionales ni repetidas (`box1`, `treatments.treatments`). Una lista es un array en el contenido (`portfolio.boxes: [{vid, title, md}]`), nunca objetos numerados (`portfolio.box1`, `portfolio.box2`); si un diseño fijo coloca cada elemento de forma distinta, la sección los lee por índice (`policy.boxes.0.md`).
 - **Sin niveles intermedios.** Un objeto que solo envuelve a otro objeto o a un único valor sobra: `what_is.title`, no `what_is.box2.title`; `projects.label`, no `projects.box2.box1.label`. La excepción es el grupo con el nombre de una sección: siempre es un objeto, aunque tenga un solo campo (`allies.title`, `map.hanchor`, `chart.hanchor`).
 - **Un grupo por tipo de sección, no por página.** Las páginas cuyas secciones comparten estructura usan el mismo nombre de grupo (`hero`, `contact`, `form`, `faq`, `benefits`), declarado una vez en `data/customs.yml` con todas sus páginas en `pages`, en vez de prefijos como `cae_hero` o `hydrox_faq`. Los nombres de grupo no se repiten dentro de un tipo, porque el CMS los muestra todos en la misma colección. Los textos comunes a todas las páginas de un tipo van en un objeto global con el nombre del tipo (`service.form.title`, `service.study.boxes`); evita nombres globales que ya use un campo de página de ese tipo, porque gana el de la página.
@@ -1302,6 +1302,40 @@ boxes:
   url: '#{{ set custom }}'
   title: Ir al contacto
 ```
+
+El caso típico son tarjetas que abren cada una su modal, con una sola lista en
+el contenido. Cada elemento lleva su `id`, nunca una `url` que lo repita:
+
+```yml
+# content/single/proyectos.es.md
+projects:
+- id: proyecto-1
+  title: Proyecto 1
+  md: Texto largo del modal
+  img: /u/proyecto-1.jpg
+```
+
+```yml
+# data/section/projects.yml
+boxes:
+- box:
+    url: '#{{ set hash }}'  # cada tarjeta abre su modal
+  get:
+  - from: projects
+    to: boxes
+  remap:
+  - from: boxes.*.md        # la tarjeta no muestra el texto largo
+  - from: boxes.*.id
+    to: boxes.*.hash        # se conserva para `set` sin dar ese id a la tarjeta
+get:
+- from: projects            # los mismos elementos, completos, como modales
+  to: modals
+```
+
+`set` también lee los valores que llegan con `get`, renombrados con `remap` o
+definidos en `box:`. El `remap` del `id` evita que tarjeta y modal compartan el
+mismo identificador. En `data/customs.yml` el grupo declara `id`, `title`, `md`
+e `img`, sin `url`.
 
 `set` resuelve después de obtener y remapear los valores y de fusionar defaults
 con el elemento concreto. No busca en padres ni evalúa código Hugo. Conserva

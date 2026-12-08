@@ -17,6 +17,10 @@ select or checks option whose sent value comes from a translated label
 It also reports content files (`.md`, `.yml`, `.yaml` under content/) whose name
 lacks the language before the extension (`pagina.md` instead of
 `pagina.es.md`): every content file carries its language, also the main one.
+And it reports list items in content whose `url` (or `href`) only repeats their
+own `id` with `#` in front (`id: proyecto-1`, `url: '#proyecto-1'`): the section
+builds that link with `set` (`url: '#{{ set hash }}'` plus a `remap` of `id` to
+`hash`), so the field can leave the content and data/customs.yml.
 Options: --all lists every finding; --brief prints one summary line; --json
 prints the findings; --strict exits 1 when there are findings.
 Writes: Nothing. Exits 0 unless --strict finds text.
@@ -118,6 +122,25 @@ export function findFormKeys (node, trail = '', out = []) {
   return out
 }
 
+// Items whose link is only their own id as an anchor: the section can build it with `set`
+export function findIdLinks (node, trail = '', out = []) {
+  if (Array.isArray(node)) {
+    node.forEach((item, index) => findIdLinks(item, `${trail}[${index}]`, out))
+    return out
+  }
+  if (!node || typeof node !== 'object') return out
+  if (typeof node.id === 'string' && node.id) {
+    for (const key of ['url', 'href']) {
+      if (node[key] === `#${node.id}`) out.push({ path: trail ? `${trail}.${key}` : key, text: node[key] })
+    }
+  }
+  for (const [key, value] of Object.entries(node)) {
+    if (key === 'get' || key === 'remap' || key === 'cms' || key === 'tpl') continue
+    if (value && typeof value === 'object') findIdLinks(value, trail ? `${trail}.${key}` : key, out)
+  }
+  return out
+}
+
 function walk (dir, test, out = []) {
   if (!fs.existsSync(dir)) return out
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -142,6 +165,7 @@ function scan () {
   const forms = []
   results.forms = forms
   results.suffix = []
+  results.idLinks = []
   try {
     YAML = createRequire(path.join(projectDir, 'package.json'))('yaml')
   } catch {
@@ -176,6 +200,12 @@ function scan () {
     const body = frontMatter(fs.readFileSync(file, 'utf8'))
     const data = body && parse(body)
     if (data?.tpl) add(file, data.tpl, 'tpl')
+    const links = data ? findIdLinks(data) : []
+    if (links.length) results.idLinks.push({ file: path.relative(projectDir, file), found: links })
+  }
+  for (const file of walk(path.join(projectDir, 'content'), name => /\.ya?ml$/.test(name))) {
+    const links = findIdLinks(parse(fs.readFileSync(file, 'utf8')))
+    if (links.length) results.idLinks.push({ file: path.relative(projectDir, file), found: links })
   }
   return results
 }
@@ -194,21 +224,29 @@ function main () {
   const results = scan()
   const forms = results.forms
   const suffix = results.suffix
+  const idLinks = results.idLinks
+  const linkTotal = idLinks.reduce((sum, item) => sum + item.found.length, 0)
   const total = results.reduce((sum, item) => sum + item.found.length, 0)
   const formTotal = forms.reduce((sum, item) => sum + item.found.length, 0)
   const limit = args.has('--all') ? Infinity : 3
   if (args.has('--json')) {
-    console.log(JSON.stringify([...results, ...forms.map(item => ({ ...item, kind: 'form-keys' })), ...suffix.map(file => ({ file, found: [], kind: 'lang-suffix' }))], null, 2))
+    console.log(JSON.stringify([...results, ...forms.map(item => ({ ...item, kind: 'form-keys' })), ...suffix.map(file => ({ file, found: [], kind: 'lang-suffix' })), ...idLinks.map(item => ({ ...item, kind: 'id-link' }))], null, 2))
   } else if (args.has('--brief')) {
     if (total) console.log(`\x1b[1;33mAuthored text outside content: ${total} values in ${results.length} files (run \`sh do content-check\`).\x1b[0m`)
     if (formTotal) console.log(`\x1b[1;33mForm keys that change with the language: ${formTotal} (run \`sh do content-check\`).\x1b[0m`)
     if (suffix.length) console.log(`\x1b[1;33mContent files without a language suffix: ${suffix.length} (run \`sh do content-check\`).\x1b[0m`)
+    if (linkTotal) console.log(`\x1b[1;33mLinks that repeat their item's id: ${linkTotal} (run \`sh do content-check\`).\x1b[0m`)
   } else {
     if (suffix.length) {
       console.log(`\x1b[1;33mContent files without a language suffix (advisory): ${suffix.length}\x1b[0m`)
       console.log('Name every content file with its language before the extension, the main language too: pagina.es.md, global.es.yml.')
       for (const file of suffix.slice(0, limit)) console.log(`- ${file}`)
       if (suffix.length > limit) console.log(`  … ${suffix.length - limit} more (--all)`)
+    }
+    if (linkTotal) {
+      console.log(`\x1b[1;33mLinks that repeat their item's id (advisory): ${linkTotal} in ${idLinks.length} files\x1b[0m`)
+      console.log("Build them in the section with set (url: '#{{ set hash }}' and a remap of id to hash) and drop url from content and data/customs.yml.")
+      list(idLinks, limit)
     }
     if (formTotal) {
       console.log(`\x1b[1;33mForm keys that change with the language (advisory): ${formTotal} in ${forms.length} files\x1b[0m`)
@@ -221,7 +259,7 @@ function main () {
     console.log('Move it to the page front matter or content/global.<lang>.yml, read it with get and declare it in data/customs.yml.')
     list(results, limit)
   }
-  if ((total || formTotal || suffix.length) && args.has('--strict')) process.exit(1)
+  if ((total || formTotal || suffix.length || linkTotal) && args.has('--strict')) process.exit(1)
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === new URL(import.meta.url).pathname) main()

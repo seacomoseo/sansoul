@@ -108,3 +108,17 @@ test('the command lists content files without a language suffix', () => {
     fs.rmSync(root, { recursive: true, force: true })
   }
 })
+
+test('findIdLinks reports links that only repeat the item id', async () => {
+  const { findIdLinks } = await import('../content-check.js')
+  const found = findIdLinks({
+    projects: [
+      { id: 'proyecto-1', url: '#proyecto-1', title: 'Uno' },
+      { id: 'proyecto-2', url: '/proyectos/dos/', title: 'Dos' },
+      { id: 'proyecto-3', href: '#proyecto-3' },
+      { url: '#suelto' }
+    ],
+    tpl: { boxes: [{ id: 'a', url: '#a' }] }
+  }).map(item => item.path)
+  assert.deepEqual(found, ['projects[0].url', 'projects[2].href'])
+})

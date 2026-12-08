@@ -42,6 +42,11 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.47.0 — 2026-12-08 — Enlaces que repiten el id: con `set`
+
+- `sh do content-check` avisa (orientativo, sin fallar) de los elementos de una lista en el contenido cuya `url` o `href` solo repite su `id` con `#` delante (`id: proyecto-1`, `url: '#proyecto-1'`).
+- Opcional: construye ese enlace en la sección con `box.url: '#{{ set hash }}'` y un `remap` de `boxes.*.id` a `boxes.*.hash`, y quita `url` del contenido y de `data/customs.yml`. Ejemplo completo en `README-ROOT.md`, «Valores hermanos con set». Compila antes y después y compara el HTML.
+
 ## 14.46.1 — 2026-12-07 — Color del botón de WhatsApp con el icono en línea
 
 - **Cambio visible:** un botón `whatsapp` con el icono `brand:whatsapp-o` vuelve a salir verde oscuro (`#128c7e`, hover `#25d366`) también cuando el icono va en línea en la página (`href="#brand-whatsapp-o"`); antes solo pasaba con el sprite externo y en línea salía `#25d366`. Sin acciones en el proyecto.
