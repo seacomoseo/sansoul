@@ -31,11 +31,11 @@ export default {
   async run (ctx) {
     const slug = `${ctx.owner}/${ctx.repo}`
     if (!ctx.cfAccount) return ctx.todo('token de CI: falta la cuenta de Cloudflare')
-    const name = `CI ${slug} (Achu)`
+    const name = `CI ${slug} (Inti)`
     const auth = bearer(secret('CLOUDFLARE_TOKEN_MANAGER', 'cloudflare-account-token-manager'))
     const base = `${CF}/accounts/${ctx.cfAccount}/tokens`
     const tokens = (await http(`${base}?per_page=100`, { headers: auth })).data.result
-    const previous = tokens.filter(t => t.name === name)
+    const previous = tokens.filter(t => t.name === name || t.name === `CI ${slug} (Achu)`) // (Achu): name before 14.47.1
     const stored = ctx.created ? false : repoSecrets(slug).includes('CLOUDFLARE_API_TOKEN')
     const stale = previous.some(outdated)
     if (previous.length && stored && !ctx.rotate && !stale) return ctx.done(`token «${name}» y secreto CLOUDFLARE_API_TOKEN`)

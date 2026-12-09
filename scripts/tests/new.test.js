@@ -475,7 +475,7 @@ test('ci-token: a token without a current permission is outdated', () => {
   assert.equal(outdated(policy(PERMISSIONS)), false)
   assert.equal(outdated(policy(PERMISSIONS.slice(0, 4))), true)
   // Without policies in the listing nothing is known: never rotate in a loop.
-  assert.equal(outdated({ name: 'CI acme/site (Achu)' }), false)
+  assert.equal(outdated({ name: 'CI acme/site (Inti)' }), false)
 })
 
 test('CI mail verification: legacy and unset projects untouched; only new addresses requested once', async t => {

@@ -13,7 +13,8 @@ import path from 'node:path'
 import { GITLAB_NAMESPACE, http, repoSecrets, secret, setRepoSecret } from './lib.js'
 
 const GL = 'https://gitlab.com/api/v4'
-const KEY_TITLE = 'achu-backup-deploy'
+const KEY_TITLE = 'backup-deploy'
+const LEGACY_TITLE = 'achu-backup-deploy' // title before 14.47.1
 const q = value => encodeURIComponent(value)
 
 export default {
@@ -42,7 +43,7 @@ export default {
     }
     if (!project) return ctx.todo(`clave de despliegue y secreto GL_DEPLOY_KEY en ${slug}`)
 
-    const keys = (await get(`/projects/${project.id}/deploy_keys`) || []).filter(k => k.title.startsWith(KEY_TITLE))
+    const keys = (await get(`/projects/${project.id}/deploy_keys`) || []).filter(k => k.title.startsWith(KEY_TITLE) || k.title.startsWith(LEGACY_TITLE))
     const stored = ctx.created ? false : repoSecrets(slug).includes('GL_DEPLOY_KEY')
     if (keys.length && stored && !ctx.rotate) ctx.done('clave de despliegue y secreto GL_DEPLOY_KEY')
     else if (!ctx.apply) ctx.todo(`${keys.length ? 'regenerar' : 'crear'} la clave de despliegue y el secreto GL_DEPLOY_KEY`)
@@ -75,7 +76,7 @@ function keypair (slug) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sansoul-key-'))
   try {
     const file = path.join(dir, 'key')
-    execFileSync('ssh-keygen', ['-t', 'ed25519', '-N', '', '-q', '-C', `achu-gitlab-backup ${slug}`, '-f', file])
+    execFileSync('ssh-keygen', ['-t', 'ed25519', '-N', '', '-q', '-C', `gitlab-backup ${slug}`, '-f', file])
     return { publicKey: fs.readFileSync(`${file}.pub`, 'utf8').trim(), privateKey: fs.readFileSync(file, 'utf8') }
   } finally {
     fs.rmSync(dir, { recursive: true, force: true })

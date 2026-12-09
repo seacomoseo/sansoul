@@ -107,7 +107,7 @@ export function identity (dir) {
   try { git(['config', 'user.email'], dir); return } catch {}
   const user = JSON.parse(gh(['api', 'user']))
   git(['config', 'user.name', user.name || user.login], dir)
-  git(['config', 'user.email', `${user.login}@users.noreply.github.com`], dir)
+  git(['config', 'user.email', `${user.id}+${user.login}@users.noreply.github.com`], dir)
 }
 
 // Replace the demo identity with the project's; pure file edits (tested).

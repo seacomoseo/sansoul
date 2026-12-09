@@ -42,6 +42,10 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.47.1 — 2026-12-08 — Nombre del agente en tokens de CI y claves de GitLab
+
+- `sh do new`: el token de CI de Cloudflare se llama `CI <owner>/<repo> (Inti)` y la clave de despliegue de GitLab, `backup-deploy <owner>/<repo>`. Los nombres anteriores (`(Achu)`, `achu-backup-deploy`) se siguen reconociendo, así que rotar o repetir el paso no deja duplicados. Si no hay identidad global de Git, el autor por defecto usa el correo noreply con ID de GitHub. Sin acciones en el proyecto.
+
 ## 14.47.0 — 2026-12-08 — Enlaces que repiten el id: con `set`
 
 - `sh do content-check` avisa (orientativo, sin fallar) de los elementos de una lista en el contenido cuya `url` o `href` solo repite su `id` con `#` delante (`id: proyecto-1`, `url: '#proyecto-1'`).
