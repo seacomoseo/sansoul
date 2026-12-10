@@ -42,6 +42,10 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.47.2 — 2026-12-10 — Icono de ubicación para los enlaces de Google Maps
+
+- En los puntos de contacto (`dots`), los enlaces `g.page` muestran el icono de ubicación (`location_on`) en lugar del logotipo de Google: se entiende mejor que llevan al mapa. Sin acciones en el proyecto.
+
 ## 14.47.1 — 2026-12-08 — Nombre del agente en tokens de CI y claves de GitLab
 
 - `sh do new`: el token de CI de Cloudflare se llama `CI <owner>/<repo> (Inti)` y la clave de despliegue de GitLab, `backup-deploy <owner>/<repo>`. Los nombres anteriores (`(Achu)`, `achu-backup-deploy`) se siguen reconociendo, así que rotar o repetir el paso no deja duplicados. Si no hay identidad global de Git, el autor por defecto usa el correo noreply con ID de GitHub. Sin acciones en el proyecto.
