@@ -42,6 +42,10 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.47.3 — 2026-12-12 — Estrellas de reseñas rellenas en producción con `icons.fill: false`
+
+- Con `icons.fill: false`, el subconjunto de Material Symbols que se pide a Google Fonts en producción fijaba `FILL` en 0, y las estrellas de las reseñas (que siempre van rellenas) salían en contorno; en `sh do dev` se veían bien porque se usa la fuente completa. Ahora, si el glifo de `review_star` está en el subconjunto, se pide el eje como rango (`FILL@0..1`): unos 1-2 KB más de fuente. Sin acciones en el proyecto; se corrige al actualizar y desplegar.
+
 ## 14.47.2 — 2026-12-10 — Icono de ubicación para los enlaces de Google Maps
 
 - En los puntos de contacto (`dots`), los enlaces `g.page` muestran el icono de ubicación (`location_on`) en lugar del logotipo de Google: se entiende mejor que llevan al mapa. Sin acciones en el proyecto.

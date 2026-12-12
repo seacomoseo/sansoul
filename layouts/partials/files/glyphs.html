@@ -23,6 +23,15 @@
   {{- $fill := $config.fill | not | not | int -}}
   {{- $grade := cond (and $config.fill (not $config.grade)) -25 ($config.grade | default 0) -}}
   {{- /*
+    Review stars are always painted with FILL 1 (_reviews.scss). A subset with a
+    fixed FILL 0 cannot fill them, so keep the axis variable when that glyph is in.
+  */ -}}
+  {{- $fill_axis := $fill -}}
+  {{- $review_glyph := partial "func/default-icon" "review_star" | default "" | strings.TrimSpace | lower | replaceRE `[-\s]+` "_" -}}
+  {{- if and (eq $fill 0) (in $glyphs $review_glyph) -}}
+    {{- $fill_axis = "0..1" -}}
+  {{- end -}}
+  {{- /*
     This partial runs from templates.Defer after every page store is complete.
     The font partial fetches and publishes a content-fingerprinted resource, so
     it must remain uncached even though the glyph union is deterministic.
@@ -32,6 +41,7 @@
     "style" $style
     "weight" $weight
     "fill" $fill
+    "fill_axis" $fill_axis
     "grade" $grade
     "optical" $optical
   ) -}}
