@@ -29,6 +29,7 @@ export function composeCredentials (pairs, { drive = true, read = path => readFi
       // Parser messages can quote file content: report the kind only.
       throw new Error(`${ref}: ${error.code === 'ENOENT' ? 'grant file not found' : 'grant file unreadable or not JSON'}`)
     }
+    if (!grant || typeof grant !== 'object' || Array.isArray(grant)) throw new Error(`${ref}: grant file is not a JSON object`)
     for (const key of ['account', 'client_id', 'client_secret', 'refresh_token']) {
       if (typeof grant[key] !== 'string' || !grant[key]) throw new Error(`${ref}: grant file lacks ${key}`)
     }

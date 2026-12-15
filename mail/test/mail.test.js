@@ -254,6 +254,13 @@ describe('mail panel API', () => {
     assert.equal((await call('accounts/main/delete', { method: 'POST', json: {} })).body.error, 'account_in_secret')
   })
 
+  test('a Resend account saved in the panel sends the test mail naming its account', async () => {
+    const saved = await call('accounts', { method: 'POST', json: { provider: 'resend', id: 'resend', sender: 'web@example.test', senderName: 'Web Resend', secret: RESEND_KEY } })
+    assert.equal(saved.status, 200, JSON.stringify(saved.body))
+    assert.equal((await call('accounts/resend/test', { method: 'POST', json: { to: 'achucore@example.test' } })).body.ok, true)
+    assert.match(providers.state.resend.at(-1).body.text, /«resend» \(web@example\.test\)/)
+  })
+
   test('test send reports provider errors and records them', async () => {
     await call('accounts', { method: 'POST', json: brevoAccount() })
     providers.state.brevoKey = 'rotated-elsewhere'

@@ -216,7 +216,8 @@ function parseJson (text, fallback) {
 // and counts are exact; the Worker only parses the page it returns.
 function listQuery (url) {
   const params = url.searchParams
-  const view = VIEWS[params.get('view')] ? params.get('view') : 'all'
+  // Own keys only: an inherited name (constructor, toString…) is not a view.
+  const view = Object.hasOwn(VIEWS, params.get('view') || '') ? params.get('view') : 'all'
   const where = [{ sql: VIEWS[view], params: [] }]
   const form = (params.get('form') || '').slice(0, 300) || null
   if (form) where.push({ sql: 's.form_key = ?', params: [form] })
@@ -600,7 +601,11 @@ export async function admin ({ request, env, ctx, path, manifest, providers, fet
       submissionId = await resendOwner({ db, env, manifest, mailer: providers, source: id, request, now })
     } else {
       if (!await releaseOrDiscard({ db, env, mailer: providers, manifest, id, action, now })) throw new FormsError('job_not_held', 409)
-      if (action === 'discard' && channel === 'owner' && id === `${submissionId}:owner`) await purgeFiles(db, kv, await loadSubmission(db, submissionId), now)
+      if (action === 'discard' && channel === 'owner' && id === `${submissionId}:owner`) {
+        // The submission may have been deleted meanwhile: its files went with it.
+        const row = await loadSubmission(db, submissionId)
+        if (row) await purgeFiles(db, kv, row, now)
+      }
     }
     if (submissionId && action !== 'discard') {
       // Send right away; the scheduled drain picks up whatever does not finish.

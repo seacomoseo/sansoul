@@ -42,6 +42,11 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.47.4 — 2026-12-15 — Cuentas de Resend en el panel «Correo» y correcciones del backend
+
+- El panel «Correo» ofrecía Resend, pero la tabla `mail_accounts` (migración D1 0006) solo admitía Brevo, SMTP2GO y SMTP: guardar una cuenta de Resend fallaba como `mail_tables_missing`. La migración D1 `0011_mail_providers.sql` rehace la tabla admitiendo también Resend y Cloudflare y conserva las cuentas guardadas; la CI la aplica al desplegar. Sin acciones en el proyecto.
+- Otras correcciones internas: el correo de prueba de una cuenta decía «undefined» en lugar de su identificador; una vista desconocida del panel «Formularios» ya no provoca un error de SQL; descartar el aviso de un envío borrado entretanto ya no falla; el importador de hojas avisa de una hoja vacía y acepta una con solo cabecera, y `gmail-credentials` rechaza con claridad un archivo que no es un objeto JSON.
+
 ## 14.47.3 — 2026-12-12 — Estrellas de reseñas rellenas en producción con `icons.fill: false`
 
 - Con `icons.fill: false`, el subconjunto de Material Symbols que se pide a Google Fonts en producción fijaba `FILL` en 0, y las estrellas de las reseñas (que siempre van rellenas) salían en contorno; en `sh do dev` se veían bien porque se usa la fuente completa. Ahora, si el glifo de `review_star` está en el subconjunto, se pide el eje como rango (`FILL@0..1`): unos 1-2 KB más de fuente. Sin acciones en el proyecto; se corrige al actualizar y desplegar.
