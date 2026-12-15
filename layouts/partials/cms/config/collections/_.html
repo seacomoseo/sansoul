@@ -229,9 +229,22 @@
       `~page_price`
     }}
   {{ end }}
+  {{/*  With index_tpl the index edits the same custom fields as entries, unless `pages` leaves it out.
+    `pages: [_index]` keeps a field out of entries.  */}}
+  {{ $index_tpl := false }}
+  {{ with index hugo.Data.types .Type }}
+    {{ $index_tpl = eq .index_tpl true }}
+  {{ end }}
+  {{ $index_customs := slice }}
   {{ range .Params.customs | default slice }}
-    {{ $opts  := merge . (dict "accumulated" $fields "t" $) }}
-    {{ $fields = partial "cms/config/collections/customs" $opts }}
+    {{ $scope := .pages | default slice }}
+    {{ if and $index_tpl (or (not $scope) (in $scope "_index")) }}
+      {{ $index_customs = $index_customs | append . }}
+    {{ end }}
+    {{ if ne (delimit $scope ",") "_index" }}
+      {{ $opts  := merge . (dict "accumulated" $fields "t" $) }}
+      {{ $fields = partial "cms/config/collections/customs" $opts }}
+    {{ end }}
   {{ end }}
   {{ range .Params.taxonomies | default slice }}
     {{ $opts  := merge . (dict "accumulated" $fields "t" $ "tax" true) }}
@@ -249,6 +262,24 @@
   {{ $index_singular        := partial "cms/field" (dict "name" `singular`   "label" $.index_singular   "hint" $index_singular_hint              ) }}
   {{ $index_title           := partial "cms/field" (dict "<<" `page_title`                              "hint" $index_title_hint                 ) }}
   {{ $index_sum             := partial "cms/field" (dict "<<" `page_sum`                                "hint" $index_sum_hint                   ) }}
+
+
+  {{ $index_fields := slice
+    $index_prefix
+    $index_slug
+    $index_singular
+    $index_title
+    `~page_img`
+    `~page_body`
+    `~page_toc`
+    $index_sum
+    `~page_seo`
+    `~page_llms`
+  }}
+  {{ range $index_customs }}
+    {{ $opts  := merge . (dict "accumulated" $index_fields "t" $) }}
+    {{ $index_fields = partial "cms/config/collections/customs" $opts }}
+  {{ end }}
 
 
   {{ if eq .Type "single" }}
@@ -283,18 +314,7 @@
       "label"            $.page_index
       "icon"             `lan`
       "editor"           (dict "preview" true)
-      "fields"           (slice
-        $index_prefix
-        $index_slug
-        $index_singular
-        $index_title
-        `~page_img`
-        `~page_body`
-        `~page_toc`
-        $index_sum
-        `~page_seo`
-        `~page_llms`
-      )
+      "fields"           $index_fields
     )
   }}
   {{ if not (in (slice "article" "event") .Params.base) }}

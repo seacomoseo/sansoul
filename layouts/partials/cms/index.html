@@ -23,7 +23,8 @@
     {{ $type := .Type }}
     {{ range .Params.customs | default slice }}
       {{ if not .def }}
-        {{ if .pages }}
+        {{/*  Index-only fields are not in the entry schema, and a rule would hide a same-named entry field  */}}
+        {{ if and .pages (ne (delimit .pages ",") "_index") }}
           {{ $custom := print $type ":" .name ":" (delimit .pages ",")  }}
           {{ $customs = $customs | append $custom }}
         {{ end }}

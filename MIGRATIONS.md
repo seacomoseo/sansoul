@@ -42,6 +42,11 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.48.0 — 2026-12-15 — Campos personalizados en la página de la colección
+
+- Con `index_tpl: true` en `data/types/<type>.yml`, el editor del `_index` en el CMS recibe los campos personalizados del tipo: los que no tienen `pages` y los que incluyen `_index` en `pages`. `pages: [_index]` deja un campo solo en el índice. Sin `index_tpl`, el índice sigue sin campos personalizados.
+- Sin acciones en el proyecto. Si un tipo con `index_tpl: true` tiene campos sin `pages` que no deban verse en su índice, limítalos listando sus fichas en `pages`.
+
 ## 14.47.4 — 2026-12-15 — Cuentas de Resend en el panel «Correo» y correcciones del backend
 
 - El panel «Correo» ofrecía Resend, pero la tabla `mail_accounts` (migración D1 0006) solo admitía Brevo, SMTP2GO y SMTP: guardar una cuenta de Resend fallaba como `mail_tables_missing`. La migración D1 `0011_mail_providers.sql` rehace la tabla admitiendo también Resend y Cloudflare y conserva las cuentas guardadas; la CI la aplica al desplegar. Sin acciones en el proyecto.

@@ -13,6 +13,7 @@ tax_of: null # []
 #   multi: true # boolean
 #   crumbs: true # boolean
 #   schema: articleSection # string [ articleSection in article, brand or manufacturer in product, author in all ]
+index_tpl: null # boolean
 tpl:
   toc: null # boolean
   bg:
