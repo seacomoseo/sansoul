@@ -3,6 +3,7 @@ import { formValid } from './form-validate'
 import { changeValues } from './form-change-values'
 import { waitCSS } from './wait-css'
 import { formUsesAjax } from './form-transport'
+import { isDefinitiveRejection, isPersistedSubmission, removePendingSubmission, retryPendingSubmissions, setPendingSubmission } from './form-pending'
 import params from './params'
 const {
   formSubmitSending,
@@ -11,7 +12,6 @@ const {
 } = params
 
 const closeIcon = '<i class="icon icon--mat icon--submit-close" part="close" onclick="this.parentElement.remove()"></i>'
-const pendingStorageKey = 'sansoul.form.pending'
 const submissionInputName = '_submission_id'
 let clientIpPromise = Promise.resolve('')
 let clientIpRequested = false
@@ -51,49 +51,6 @@ function createSubmissionId () {
   }
 
   return `${Date.now()}-${Math.random().toString(16).slice(2)}`
-}
-
-function getPendingSubmissions () {
-  const pending = []
-
-  try {
-    for (let index = 0; index < localStorage.length; index += 1) {
-      const key = localStorage.key(index)
-      if (!key?.startsWith(`${pendingStorageKey}.`)) continue
-
-      try {
-        const submission = JSON.parse(localStorage.getItem(key))
-        if (submission?.submissionId && submission?.action && submission?.body) {
-          pending.push(submission)
-        }
-      } catch (_) {}
-    }
-  } catch (_) {
-    return []
-  }
-
-  return pending
-}
-
-function setPendingSubmission ({ submissionId, action, body, strict = false }) {
-  try {
-    localStorage.setItem(`${pendingStorageKey}.${submissionId}`, JSON.stringify({
-      submissionId,
-      action,
-      body,
-      strict,
-      createdAt: new Date().toISOString()
-    }))
-    return true
-  } catch (_) {
-    return false
-  }
-}
-
-function removePendingSubmission (submissionId) {
-  try {
-    localStorage.removeItem(`${pendingStorageKey}.${submissionId}`)
-  } catch (_) {}
 }
 
 function getSubmissionInput (form) {
@@ -140,56 +97,6 @@ async function workerBody (formData, action, signal) {
     body.append(name, String(index++))
   }
   return body
-}
-
-function isPersistedSubmission (data, submissionId, strict = false) {
-  if (!data || data.result !== 'success') return false
-
-  // Keep compatibility with existing Apps Script handlers while upgraded
-  // handlers return a durable receipt that can be verified.
-  if (!strict && typeof data.persisted === 'undefined' && typeof data.submissionId === 'undefined') return true
-
-  return data.persisted === true && Boolean(data.submissionId) && (
-    data.submissionId === submissionId || data.status === 'review'
-  )
-}
-
-async function retryPendingSubmissions () {
-  const pending = getPendingSubmissions()
-  if (!pending.length) return
-
-  for (const submission of pending) {
-    let retryTimeout
-    const retryController = typeof AbortController === 'function'
-      ? new AbortController()
-      : null
-
-    try {
-      const response = await Promise.race([
-        fetch(submission.action, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: submission.body,
-          signal: retryController?.signal
-        }),
-        new Promise((resolve, reject) => {
-          retryTimeout = setTimeout(() => {
-            retryController?.abort()
-            reject(new Error('Submission retry timed out'))
-          }, 30000)
-        })
-      ])
-      if (!response.ok) continue
-
-      const data = await response.json()
-      if (isPersistedSubmission(data, submission.submissionId, submission.strict)) {
-        removePendingSubmission(submission.submissionId)
-      }
-    } catch (_) {
-    } finally {
-      clearTimeout(retryTimeout)
-    }
-  }
 }
 
 function formSubmited (form, data) {
@@ -375,6 +282,8 @@ export function initFormSend () {
             ])
               .then(response => {
                 if (!response.ok) {
+                  // A rejection that will not change is not retried on later visits.
+                  if (durable && isDefinitiveRejection(response.status)) removePendingSubmission(submissionId)
                   throw new Error('HTTP status ' + response.status)
                 }
                 return durable ? response.json() : response

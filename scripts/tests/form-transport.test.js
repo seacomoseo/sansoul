@@ -6,6 +6,14 @@ import os from 'node:os'
 import { spawnSync } from 'node:child_process'
 import { formUsesAjax } from '../../assets/js/form-transport.js'
 
+// form-send.js evaluated without its imports; the pending-copy module goes inline.
+async function formSendSource (prelude) {
+  const read = name => fs.readFile(new URL(`../../assets/js/${name}`, import.meta.url), 'utf8')
+  const pending = (await read('form-pending.js')).replace(/^export /gm, '')
+  const source = (await read('form-send.js')).replace(/^import .*\n/gm, '')
+  return `${prelude}\n${pending}\n${source}`
+}
+
 test('form ajax choice preserves provider defaults and explicit overrides with files', () => {
   for (const prov of ['', 'gas', 'fsc']) {
     for (const files of [false, true]) {
@@ -86,9 +94,7 @@ test('generic fetch submits once, handles HTTP failure and restores controls; na
     requests.push({ url, options })
     return { ok: !failed, status: failed ? 422 : 200 }
   }
-  let source = await fs.readFile(new URL('../../assets/js/form-send.js', import.meta.url), 'utf8')
-  source = source.replace(/^import .*\n/gm, '')
-  source = `const sendGa4Events = () => {}; const formValid = () => ({valid: true}); const changeValues = () => {}; const waitCSS = fn => fn(); const params = {formSubmitSending:'Sending',formSubmitOk:'Sent',formSubmitWrong:'Error'}; const formUsesAjax = ${formUsesAjax.toString()};\n${source}`
+  const source = await formSendSource(`const sendGa4Events = () => {}; const formValid = () => ({valid: true}); const changeValues = () => {}; const waitCSS = fn => fn(); const params = {formSubmitSending:'Sending',formSubmitOk:'Sent',formSubmitWrong:'Error'}; const formUsesAjax = ${formUsesAjax.toString()};`)
   const { initFormSend } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'))
   initFormSend()
   initFormSend()
@@ -138,7 +144,7 @@ test('concurrent initialization replays each persisted submission once', async t
       else delete globalThis[name]
     }
   })
-  const values = new Map([['sansoul.form.pending.fixture', JSON.stringify({ submissionId: 'fixture', action: 'https://receiver.example/contact', body: 'Name=Example' })]])
+  const values = new Map([['sansoul.form.pending.fixture', JSON.stringify({ submissionId: 'fixture', action: 'https://receiver.example/contact', body: 'Name=Example', createdAt: new Date().toISOString() })]])
   globalThis.localStorage = {
     get length () { return values.size },
     key: index => [...values.keys()][index],
@@ -149,9 +155,7 @@ test('concurrent initialization replays each persisted submission once', async t
   let requests = 0
   let resolveFetch
   globalThis.fetch = () => { requests++; return new Promise(resolve => { resolveFetch = resolve }) }
-  let source = await fs.readFile(new URL('../../assets/js/form-send.js', import.meta.url), 'utf8')
-  source = source.replace(/^import .*\n/gm, '')
-  source = `const waitCSS = fn => fn(); const params = {};\n${source}`
+  const source = await formSendSource('const waitCSS = fn => fn(); const params = {};')
   const { initFormSend } = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'))
   initFormSend()
   initFormSend()

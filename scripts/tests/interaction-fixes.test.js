@@ -76,6 +76,24 @@ test('conditional required validation uses the checked radio rather than only th
   assert.equal(api.formValid(form).valid, true)
 })
 
+test('a required file needs a non-empty file, which is what the Worker receives', () => {
+  const source = fs.readFileSync(new URL('../../assets/js/form-validate.js', import.meta.url), 'utf8').replace(/^import .+\n/gm, '').replace(/^export /gm, '')
+  const previews = []
+  const item = { classList: { add () {} }, querySelectorAll: selector => selector === '.form__preview-input' ? previews : [] }
+  const file = { name: 'CV', type: 'file', tagName: 'INPUT', dataset: { req: '' }, classList: { contains: () => false }, closest: selector => selector === '.form__item' ? item : null }
+  const form = {
+    querySelectorAll: selector => selector === '[data-req], [data-req-if]' ? [file] : [],
+    querySelector: () => ({ checked: true }),
+    classList: { remove () {}, add () {} }
+  }
+  const api = vm.runInNewContext(source + '\n;({ formValid })', { params: {}, document: { createElement: () => ({ innerHTML: '' }) }, matchesFormCondition, formFieldHasValue, Intl })
+  assert.equal(api.formValid(form).valid, false)
+  previews.push({ dataset: { size: '0' } })
+  assert.equal(api.formValid(form).valid, false, 'an empty file travels as no file')
+  previews.push({ dataset: { size: '2048' } })
+  assert.equal(api.formValid(form).valid, true)
+})
+
 test('search accepts grouped taxonomy objects and escapes untrusted titles without HTML injection', async () => {
   const source = fs.readFileSync(new URL('../../assets/js/fixedsearch.js', import.meta.url), 'utf8')
   const listeners = {}

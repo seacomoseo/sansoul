@@ -42,6 +42,13 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.48.1 — 2026-12-16 — Obligatorios comprobados en el servidor, copias locales que caducan y SRI de Sveltia
+
+- El Worker comprueba los campos obligatorios: el manifiesto de cada formulario lleva las reglas `req`, `req_if` y `show_if` de sus campos (las mismas que aplica el navegador) y un envío al que le falta un obligatorio visible (un POST directo que se salta el navegador) queda en revisión con el motivo «faltan campos obligatorios»; no se rechaza ni se pierde. Un grupo `checks` obligatorio se cumple con cualquiera de sus casillas. Los envíos normales no cambian: el servidor nunca es más estricto que el navegador. Para eso, en el navegador un adjunto obligatorio de 0 bytes ya no cuenta (viajaba como «sin archivo») y un `req_if` con comillas en un `select`, mapa o grupo se lee entero (el atributo se cortaba en la primera comilla). Una copia local guardada antes de un despliegue que añada un obligatorio puede quedar en revisión al reintentarse.
+- Las copias locales de envíos pendientes se descartan ante un rechazo definitivo del servidor (4xx salvo 408 y 429) y a los 7 días; antes, un envío rechazado se reintentaba en cada visita para siempre.
+- `/admin/` carga Sveltia CMS 0.245.1 con `integrity` (SHA-384) y `crossorigin`.
+- Sin acciones en el proyecto; se aplica al actualizar y desplegar.
+
 ## 14.48.0 — 2026-12-15 — Campos personalizados en la página de la colección
 
 - Con `index_tpl: true` en `data/types/<type>.yml`, el editor del `_index` en el CMS recibe los campos personalizados del tipo: los que no tienen `pages` y los que incluyen `_index` en `pages`. `pages: [_index]` deja un campo solo en el índice. Sin `index_tpl`, el índice sigue sin campos personalizados.

@@ -64,7 +64,10 @@
     }
   </script>
   <script type="application/json" id="sansoul-preview-index">{{ partial "preview/index" . | jsonify | safeJS }}</script>
-  <script src="https://unpkg.com/@sveltia/cms@0.245.1/dist/sveltia-cms.js"></script>
+  {{- /* The integrity hash keeps a tampered CDN file out of a page that holds the
+    GitHub token. Recompute it with every version change:
+    curl -s <url> | openssl dgst -sha384 -binary | openssl base64 -A */}}
+  <script src="https://unpkg.com/@sveltia/cms@0.245.1/dist/sveltia-cms.js" integrity="sha384-WtLM0kE6Istn0n75BQVe+QHHleDS926pjdktjJ16OITlVqpJFAiD69ErfPcwrBvB" crossorigin="anonymous"></script>
 
   {{/*  CUSTOM SCRIPT  */}}
   {{ $opts := dict

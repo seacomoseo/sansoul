@@ -22,7 +22,11 @@ function validSpec (spec) {
   // field it reads must be one of the form's own fields.
   if (spec.enrich !== undefined && (typeof spec.enrich !== 'object' || spec.enrich === null || typeof spec.enrich.type !== 'string' ||
     !/^[a-z_]{1,40}$/.test(spec.enrich.type) || !spec.fields.some(field => field?.name === spec.enrich.cart && field.type === 'hidden'))) return false
-  return spec.fields.every(field => field && typeof field.name === 'string' && field.name && FIELD_TYPES.includes(field.type))
+  // Browser rules checked again by the server (intake.js missesRequired).
+  // No length cap: long show_if lists are valid author data and must not break the build.
+  const text = value => value === undefined || typeof value === 'string'
+  return spec.fields.every(field => field && typeof field.name === 'string' && field.name && FIELD_TYPES.includes(field.type) &&
+    (field.required === undefined || typeof field.required === 'boolean') && text(field.showIf) && text(field.reqIf) && text(field.group))
 }
 
 export function validateManifest (manifest) {

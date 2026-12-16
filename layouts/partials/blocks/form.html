@@ -344,15 +344,12 @@ Side effects: Registers icons/scripts indirectly through called partials; does n
     {{- $type        := .type -}}
     {{- $floating := and $labels_both (in $slices.label $type) (ne $type "geo") -}}
     {{- $placeholder := print (.label | default .name) (cond (not .req) "" " *") -}}
-    {{- $req         := .req -}}
+    {{- $rule        := partial "func/form-req" . -}}
+    {{- $req         := $rule.req -}}
+    {{- $req_if      := $rule.req_if -}}
     {{- $req_attr    := cond (not .req) "" " data-req" | safeHTMLAttr -}}
-    {{- $req_if      := "" -}}
-    {{- if or (and (not .req) .req_if) (and .req .show_if) -}}
-      {{- with .req_if | default .show_if -}}
-        {{- $req_attr = print ` data-req-if="` . `"` | safeHTMLAttr -}}
-        {{- $req_if   = . -}}
-        {{- $req      = false -}}
-      {{- end -}}
+    {{- with $req_if -}}
+      {{- $req_attr = print ` data-req-if="` (htmlEscape .) `"` | safeHTMLAttr -}}
     {{- end -}}
 
     {{- /*  wrap  */ -}}

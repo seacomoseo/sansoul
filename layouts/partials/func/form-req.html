@@ -1,0 +1,17 @@
+{{- /*
+Partial: func/form-req
+Purpose: Resolve the requirement the browser enforces for one form input (or a checks/radio group).
+Context: Input map with optional `req`, `req_if` and `show_if`.
+Returns: dict `req` (the input's `req` when always required, else false) and `req_if` (condition string, "" when none).
+  A required input with `show_if` is required only while shown; an explicit `req_if` wins.
+Side effects: None. Shared by blocks/form (data-req / data-req-if) and func/form-manifest (server check).
+*/ -}}
+{{- $req    := .req -}}
+{{- $req_if := "" -}}
+{{- if or (and (not .req) .req_if) (and .req .show_if) -}}
+  {{- with .req_if | default .show_if -}}
+    {{- $req_if = . -}}
+    {{- $req    = false -}}
+  {{- end -}}
+{{- end -}}
+{{- return dict "req" $req "req_if" $req_if -}}

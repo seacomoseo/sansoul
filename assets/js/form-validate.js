@@ -66,7 +66,8 @@ export function formValid (form) {
     } else if (input.type === 'checkbox') {
       return input.checked
     } else if (input.type === 'file') {
-      return input.closest('.form__item:has(.form__preview-item)')?.querySelector('input')
+      // Empty files travel as no file (form-send.js), so they do not count.
+      return [...(input.closest('.form__item')?.querySelectorAll('.form__preview-input') || [])].some(file => Number(file.dataset.size) > 0)
     } else {
       return input.value
     }

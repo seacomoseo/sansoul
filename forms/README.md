@@ -47,10 +47,12 @@ pone su URL a mano. Quitar esa URL pasa el proyecto al Worker.
 
 `sh do build` hace que Hugo publique la política de cada formulario Worker
 (destinatarios de `form.mail`/`mail`, asunto, confirmación, campos y reglas de
-archivos) y `scripts/build-manifest.js` la mueve a `worker/forms.generated.js`,
-fuera de `public/`. Campos desconocidos, honeypot, URLs o palabras de spam y
-emails inválidos dejan el envío en `review`: se guarda y no envía nada hasta
-que un administrador lo libera. Archivos: tipo según `accept`, número según
+archivos, y las reglas `req`, `req_if` y `show_if` de cada campo) y
+`scripts/build-manifest.js` la mueve a `worker/forms.generated.js`, fuera de
+`public/`. Campos desconocidos, honeypot, URLs o palabras de spam, emails
+inválidos y obligatorios visibles vacíos (un POST que se salta el navegador:
+motivo `required_missing`) dejan el envío en `review`: se guarda y no envía
+nada hasta que un administrador lo libera. Archivos: tipo según `accept`, número según
 `max` (y 10 por envío): 20 MB por archivo y 25 MB por envío. Hasta 1 MB en
 total pueden viajar adjuntos si el proveedor admite el formato. La cuenta
 explícita de Drive conserva también esos archivos. Los archivos que no se

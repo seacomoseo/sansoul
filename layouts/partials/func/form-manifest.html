@@ -14,21 +14,45 @@ Side effects: Publishes public/_forms/<hash>.json; the post-build script moves i
     {{- with . }}{{ $to = $to | append . }}{{ end -}}
   {{- end -}}
 {{- end -}}
+{{- /* Each field carries the rules the browser enforces (data-req, data-req-if,
+  data-show-if); forms/intake.js checks them again and keeps a submission that
+  misses a required visible field for review. Hidden inputs have no rules. A
+  checks group with its own rule is satisfied by any of its boxes (`group`);
+  then the rules of single boxes stay in the browser only, as do those of
+  disabled boxes, which are never sent. */ -}}
 {{- $fields := slice -}}
-{{- range .inputs -}}
+{{- range $index, $input := .inputs -}}
   {{- if in $.keys .type -}}
+    {{- $rules := dict -}}
+    {{- $show  := dict -}}
+    {{- if ne .type "hidden" -}}
+      {{- $rule := partial "func/form-req" . -}}
+      {{- if $rule.req }}{{ $rules = merge $rules (dict "required" true) }}{{ end -}}
+      {{- with $rule.req_if }}{{ $rules = merge $rules (dict "reqIf" .) }}{{ end -}}
+      {{- with .show_if }}{{ $show = dict "showIf" . }}{{ end -}}
+    {{- end -}}
     {{- if eq .type "checks" -}}
       {{- $legend := or .label .name -}}
       {{- range .items -}}
         {{- $key := or .key .label -}}
-        {{- $fields = $fields | append (dict "name" (or .key (print $legend " ➡️ " $key)) "type" "checkbox") -}}
+        {{- $field := dict "name" (or .key (print $legend " ➡️ " $key)) "type" "checkbox" -}}
+        {{- if $rules -}}
+          {{- $field = merge (merge $field $rules) (dict "group" (string $index)) -}}
+        {{- else if and .req (not .disabled) -}}
+          {{- with $input.show_if -}}
+            {{- $field = merge $field (dict "reqIf" .) -}}
+          {{- else -}}
+            {{- $field = merge $field (dict "required" true) -}}
+          {{- end -}}
+        {{- end -}}
+        {{- $fields = $fields | append (merge $field $show) -}}
       {{- end -}}
     {{- else if .name -}}
       {{- $field := dict "name" .name "type" .type -}}
       {{- if eq .type "file" -}}
         {{- $field = merge $field (dict "max" (int (.max | default 1)) "accept" (.accept | default "")) -}}
       {{- end -}}
-      {{- $fields = $fields | append $field -}}
+      {{- $fields = $fields | append (merge (merge $field $rules) $show) -}}
     {{- end -}}
   {{- end -}}
 {{- end -}}

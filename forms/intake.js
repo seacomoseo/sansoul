@@ -1,3 +1,5 @@
+// One condition syntax for the browser and the server.
+import { matchesFormCondition } from '../assets/js/form-conditions.js'
 import { spamReasons } from './antispam.js'
 import { FormsError, sha256Hex } from './http.js'
 import { findSpec, formKey } from './manifest.js'
@@ -165,6 +167,7 @@ export async function parseSubmission (formData, manifest, { uploads = async () 
     fields.push([name, value])
   }
 
+  if (missesRequired(spec.fields, fields, files)) reasons.push('required_missing')
   const emailField = spec.fields.find(field => field.type === 'email')
   const email = emailField ? (fields.find(([name]) => name === emailField.name)?.[1] || '') : ''
   reasons.push(...spamReasons({ honeypot: single('_gotcha'), values: fields.map(([, value]) => value), email, validEmail: validAddress }))
@@ -187,4 +190,31 @@ export async function parseSubmission (formData, manifest, { uploads = async () 
     email: validAddress(email) ? email : '',
     status: reasons.length ? 'review' : 'accepted'
   }
+}
+
+// A required field (`required`, or `reqIf` holding) is missing when it is
+// visible and empty. The browser sends hidden fields too, so visibility comes
+// from `showIf`, not from absence; a hidden field never counts as a value, which
+// keeps the server at most as strict as the browser. Checkboxes travel as ✅ / ❌
+// and a checks `group` is satisfied by any of its boxes.
+export function missesRequired (specs, fields, files) {
+  const visiting = new Set()
+  const visible = field => {
+    if (!field.showIf) return true
+    if (visiting.has(field)) return false
+    visiting.add(field)
+    try { return matchesFormCondition(field.showIf, hasValue) } finally { visiting.delete(field) }
+  }
+  // Like the browser, a name counts when any of its controls has a value.
+  const hasValue = name => {
+    const shown = specs.filter(field => field.name === name && visible(field))
+    if (!shown.length) return false
+    if (shown.some(field => field.type === 'file')) return files.some(file => file.field === name)
+    const boxes = shown.every(field => field.type === 'checkbox')
+    return fields.some(([key, value]) => key === name && value !== '' && !(boxes && value === '❌'))
+  }
+  const satisfied = field => field.group
+    ? specs.some(other => other.group === field.group && hasValue(other.name))
+    : hasValue(field.name)
+  return specs.some(field => (field.required || (field.reqIf && matchesFormCondition(field.reqIf, hasValue))) && visible(field) && !satisfied(field))
 }
