@@ -152,6 +152,15 @@ export function createFakeGoogle () {
       state.drive.set(id, { id, owner: account, name: body.name, parents: body.parents, folder: body.mimeType === 'application/vnd.google-apps.folder', bytes: new Uint8Array(0) })
       return json({ id })
     }
+    const permissions = url.pathname.match(/^\/drive\/v3\/files\/([\w-]+)\/permissions$/)
+    if (permissions && init.method === 'POST') {
+      const file = state.drive.get(permissions[1])
+      if (!file || file.owner !== account) return json({ error: { code: 404 } }, 404)
+      if (state.shareDenied) return json({ error: { code: 403, errors: [{ reason: 'publishOutNotPermitted' }] } }, 403)
+      const body = JSON.parse(init.body)
+      file.permissions = [...(file.permissions || []).filter(item => item.type !== body.type), body]
+      return json({ id: 'anyoneWithLink', type: body.type, role: body.role })
+    }
     const fileMatch = url.pathname.match(/^\/(upload\/)?drive\/v3\/files\/([\w-]+)$/)
     if (fileMatch) {
       const file = state.drive.get(fileMatch[2])

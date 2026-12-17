@@ -181,5 +181,18 @@ export function createDrive ({ fetch }) {
     return { id: created.id, link: created.webViewLink || null }
   }
 
-  return { store, archive }
+  // «Anyone with the link can view» (drive.file allows it on files this
+  // client created). Repeating it is harmless: a file has one `anyone` permission.
+  async function share ({ token, fileId, signal }) {
+    const data = await call(fetch, `${API}/${encodeURIComponent(fileId)}/permissions?fields=id,type,role`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ type: 'anyone', role: 'reader', allowFileDiscovery: false }),
+      signal
+    }, 'drive_share')
+    if (data.missing) throw new DeliveryError('drive_file_missing', 'hold')
+    if (data.type !== 'anyone' || data.role !== 'reader') throw new DeliveryError('drive_share_unverified', 'retry')
+  }
+
+  return { store, archive, share }
 }

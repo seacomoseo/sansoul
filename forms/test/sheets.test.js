@@ -262,6 +262,34 @@ describe('Google Sheets export', () => {
     assert.ok(links.every(link => /^https:\/\/drive\.google\.com\/file\/d\/gen\d+\/view/.test(link)))
   })
 
+  test('with files: public, the Drive files are shared with anyone and the row gets lh3 addresses', async () => {
+    worker = createFormsWorker(sheetManifest({ id: SHEET_ID, tab: 'Socios', account: 'second', files: 'public' }), { fetch: google.fetch, now })
+    const png = new Blob([new Uint8Array([137, 80, 78, 71, 9])], { type: 'image/png' })
+    const { id } = await send([...member, ['Logo', png, 'a.png'], ['Logo', png, 'b.png']])
+    await admin('dispatch')
+    assert.equal((await sheetJob(id)).state, 'sent')
+    const files = [...google.state.drive.values()].filter(file => !file.folder)
+    assert.equal(files.length, 2)
+    // Shared by the account whose Drive holds them (the owner notice's), not the sheet's.
+    assert.ok(files.every(file => file.owner === 'sender@example.test' && file.permissions?.some(p => p.type === 'anyone' && p.role === 'reader' && p.allowFileDiscovery === false)))
+    assert.equal(tabRow(tab, 4, WIDTH)[8], files.map(file => `https://lh3.googleusercontent.com/d/${file.id}`).join(', '))
+  })
+
+  test('a Drive that refuses public sharing holds the export before writing', async () => {
+    worker = createFormsWorker(sheetManifest({ id: SHEET_ID, tab: 'Socios', account: 'second', files: 'public' }), { fetch: google.fetch, now })
+    google.state.shareDenied = true
+    const png = new Blob([new Uint8Array([137, 80, 78, 71, 9])], { type: 'image/png' })
+    const { id } = await send([...member, ['Logo', png, 'a.png']])
+    await admin('dispatch')
+    assert.deepEqual([(await sheetJob(id)).state, (await sheetJob(id)).last_error], ['held', 'drive_share_rejected_403'])
+    assert.equal(writes(), 0)
+    assert.equal((await reserved(id)).status, 'reserved')
+    google.state.shareDenied = false
+    assert.equal((await admin(`jobs/${id}:sheet/release`)).status, 200)
+    assert.equal((await sheetJob(id)).state, 'sent')
+    assert.match(tabRow(tab, 4, WIDTH)[8], /^https:\/\/lh3\.googleusercontent\.com\/d\/gen\d+$/)
+  })
+
   test('preview Workers (hold) store the submission and export nothing', async () => {
     env.FORMS_PROVIDER = 'hold'
     const { id } = await send(member)
@@ -277,8 +305,8 @@ describe('Google Sheets export', () => {
   })
 
   test('sheet configuration comes only from the project and is validated', () => {
-    assert.ok(validateManifest(sheetManifest({ id: SHEET_ID, tab: "Socios '25!", tz: 'America/Bogota' })))
-    for (const sheet of [{ id: SHEET_ID }, { id: 'short', tab: 'Socios' }, { id: SHEET_ID, tab: 'a\nb' }, { id: SHEET_ID, tab: 'Socios', tz: 'Mars/Base' }, { id: SHEET_ID, tab: 'Socios', range: 'A:B' }, { id: SHEET_ID, tab: 'Socios', account: 'a b' }]) {
+    assert.ok(validateManifest(sheetManifest({ id: SHEET_ID, tab: "Socios '25!", tz: 'America/Bogota', files: 'public' })))
+    for (const sheet of [{ id: SHEET_ID }, { id: 'short', tab: 'Socios' }, { id: SHEET_ID, tab: 'a\nb' }, { id: SHEET_ID, tab: 'Socios', tz: 'Mars/Base' }, { id: SHEET_ID, tab: 'Socios', range: 'A:B' }, { id: SHEET_ID, tab: 'Socios', account: 'a b' }, { id: SHEET_ID, tab: 'Socios', files: 'publico' }]) {
       assert.throws(() => validateManifest(sheetManifest(sheet)), /forms_manifest_invalid_spec/)
     }
   })
@@ -323,11 +351,11 @@ test('Hugo publishes the sheet of a Worker form, and none without it', t => {
   fs.writeFileSync(path.join(root, 'hugo.yml'), 'baseURL: https://fixture.example/\nparams:\n  mail: owner@fixture.example\n')
   fs.writeFileSync(path.join(root, 'layouts/partials/icon.html'), '{{ return "" }}')
   const form = (id, sheet) => `{{ partial "blocks/form" (dict "Page" . "section" (dict "id" "${id}") "form" (dict "id" "${id}" "subject" "Alta"${sheet ? ` "sheet" (dict ${sheet})` : ''}) "inputs" (slice (dict "type" "text" "name" "Apodo"))) }}`
-  fs.writeFileSync(path.join(root, 'layouts/index.html'), form('form-alta', `"id" "${SHEET_ID}" "tab" "Socios" "account" "lagrantribunomada"`) + form('form-otro'))
+  fs.writeFileSync(path.join(root, 'layouts/index.html'), form('form-alta', `"id" "${SHEET_ID}" "tab" "Socios" "account" "lagrantribunomada" "files" "public"`) + form('form-otro'))
   const result = spawnSync('hugo', ['--source', root, '--quiet'], { encoding: 'utf8' })
   assert.equal(result.status, 0, result.stdout + result.stderr)
   const dir = path.join(root, 'public/_forms')
   const specs = Object.fromEntries(fs.readdirSync(dir).map(file => JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'))).map(spec => [spec.id, spec]))
-  assert.deepEqual(specs['form-alta'].sheet, { id: SHEET_ID, tab: 'Socios', account: 'lagrantribunomada' })
+  assert.deepEqual(specs['form-alta'].sheet, { id: SHEET_ID, tab: 'Socios', account: 'lagrantribunomada', files: 'public' })
   assert.equal(specs['form-otro'].sheet, undefined)
 })

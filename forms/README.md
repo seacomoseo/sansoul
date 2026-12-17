@@ -299,6 +299,7 @@ form:
     tab: Socios                     # nombre exacto; no se crea ni se mueve
     account: lagrantribunomada      # referencia de FORMS_GMAIL_CREDENTIALS
     tz: Europe/Madrid               # zona de Timestamp (por defecto)
+    files: public                   # opcional (14.50.0): archivos públicos en la fila
 ```
 
 `sheet.account` es una referencia de `FORMS_GMAIL_CREDENTIALS` (o un grant
@@ -325,7 +326,17 @@ campos del formulario (salvo los que empiezan por `_`) necesitan su columna; el
 orden da igual. Valores repetidos (casillas, archivos) se unen con `, `. Los
 archivos se escriben como enlaces de Drive: un formulario con `sheet` guarda
 siempre sus archivos en Drive (aunque viajen adjuntos) y la fila espera a que
-el aviso los suba. El resto de columnas (fórmulas, `Pagada`, notas) no se toca:
+el aviso los suba. Por defecto son enlaces privados de Drive
+(`drive.google.com/file/d/<id>/view`). Con `files: public` (14.50.0), justo
+antes de escribir la fila la cuenta del Drive que guardó los archivos (la del
+aviso o la de la ruta de Drive) los comparte como «cualquiera con el enlace,
+lector» (sin aparecer en búsquedas; `drive.file` lo permite sobre archivos que
+creó la app) y la celda lleva `https://lh3.googleusercontent.com/d/<id>`,
+la dirección de imagen que escribía el Apps Script antiguo, separada por `, `.
+Sirve para publicar los archivos desde la hoja (por ejemplo, un directorio).
+Solo se comparten los archivos de ese envío; la carpeta sigue privada. Si Drive
+no deja compartir públicamente (p. ej. una cuenta de Workspace que lo prohíbe),
+el trabajo queda retenido (`drive_share_rejected_403`) sin escribir la fila. El resto de columnas (fórmulas, `Pagada`, notas) no se toca:
 las celdas se escriben una a una, nunca una fila entera. No se escribe IP ni
 User Agent.
 

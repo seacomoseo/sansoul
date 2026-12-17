@@ -950,6 +950,8 @@ form_sheet_account: Google account
 form_sheet_account_hint: Project credential reference that writes to the sheet and can open it. Empty uses the form's sending account or the project default.
 form_sheet_tz: Time zone
 form_sheet_tz_hint: Zone of the `Timestamp` column, for example `Europe/Madrid` (default)
+form_sheet_files: Public files
+form_sheet_files_hint: Empty or `private` writes private Drive links. `public` shares the submission files with anyone who has the link and writes their image address (`https://lh3.googleusercontent.com/d/…`), so the sheet can publish them.
 input_name: Name
 input_name_hint: Name of the field
 input_label: Visible Name

@@ -951,6 +951,8 @@ form_sheet_account: Cuenta de Google
 form_sheet_account_hint: Referencia de la credencial del proyecto que escribe en la hoja y tiene acceso a ella. Vacío usa la cuenta de envío del formulario o la cuenta por defecto.
 form_sheet_tz: Zona horaria
 form_sheet_tz_hint: Zona de la columna `Timestamp`, por ejemplo `Europe/Madrid` (por defecto)
+form_sheet_files: Archivos públicos
+form_sheet_files_hint: Vacío o `private` escribe enlaces privados de Drive. `public` comparte los archivos del envío con cualquiera que tenga el enlace y escribe su dirección de imagen (`https://lh3.googleusercontent.com/d/…`), para publicarlos desde la hoja.
 input_name: Nombre
 input_name_hint: Nombre que tendrá el campo
 input_label: Nombre Visible

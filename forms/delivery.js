@@ -92,6 +92,8 @@ export async function sheetAuthority ({ env, mailer, spec, content }) {
     id: spec.sheet.id,
     tab: spec.sheet.tab,
     tz: spec.sheet.tz || 'Europe/Madrid',
+    // `files: public` shares the files with anyone and writes lh3 addresses.
+    public: spec.sheet.files === 'public',
     form: spec.id,
     fields: spec.fields.map(field => field.name),
     files: spec.fields.filter(field => field.type === 'file').map(field => field.name)

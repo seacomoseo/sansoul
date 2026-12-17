@@ -42,6 +42,11 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.50.0 — 2026-12-17 — Archivos públicos en la exportación a Google Sheets
+
+- Nuevo `form.sheet.files: public`: los archivos del envío se comparten como «cualquiera con el enlace, lector» y la fila lleva `https://lh3.googleusercontent.com/d/<id>` (como el Apps Script antiguo), separados por `, `. Sin la opción, o con `private`, todo sigue privado como en 14.49.0.
+- Sin acciones en el proyecto. Para un directorio público alimentado desde la hoja (p. ej. Logo e Imágenes), añadir `files: public` al `sheet` del formulario.
+
 ## 14.49.0 — 2026-12-17 — Exportación opcional de formularios a Google Sheets
 
 - Nuevo `form.sheet: { id, tab, account, tz }` en formularios del Worker: además de guardarse en D1 y avisar, cada envío se añade como fila de una pestaña existente de Google Sheets. Columnas por nombre de cabecera (campos del formulario, `_submission_id` obligatoria y, si existen, `Timestamp`, `URL` y `CC`), solo las celdas gestionadas, fila reservada en D1 antes de escribir y reconciliación leyendo las mismas celdas. Es un trabajo más del envío (canal `sheet`) con reintentos y estado en el panel «Formularios». Detalle en `forms/README.md`.

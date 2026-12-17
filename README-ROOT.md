@@ -1493,6 +1493,7 @@ form:
     id: <ID de la hoja>
     tab: Socios
     account: <referencia de la cuenta>
+    files: public   # opcional: comparte los archivos y escribe enlaces lh3 públicos
 ```
 
 ## Publicar imágenes externas desde el propio dominio

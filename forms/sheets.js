@@ -64,18 +64,27 @@ const same = (actual, wanted) => typeof wanted === 'number'
   ? typeof actual === 'number' && Math.abs(actual - wanted) < 1e-6
   : (empty(actual) ? '' : String(actual)) === wanted
 
+// Public image address of a Drive file, as the old Apps Script wrote it
+// (getFileThumbnail): it works once the file is shared with anyone.
+export const publicLink = driveId => `https://lh3.googleusercontent.com/d/${driveId}`
+
 // Drive links of the files of mapped file fields. The owner notice stores them
 // (filesPlan archives every file of a form with a sheet); until it does, wait.
+// Private by default (the Drive link); with `sheet.files: public`, the public
+// address, and `ids` lists the Drive files to share before writing.
 async function fileLinks (db, submission, authority) {
   const needed = submission.files.filter(file => authority.sheet.files.includes(file.field))
   const links = new Map()
-  if (!needed.length) return links
+  const ids = []
+  if (!needed.length) return { links, ids }
   const stored = await driveFiles(db, submission.id)
   for (const file of needed) {
     const row = stored.get(file.index)
-    if (row?.verified_at && row.link) links.set(file.index, row.link)
+    if (!row?.verified_at || !row.link) continue
+    links.set(file.index, authority.sheet.public ? publicLink(row.drive_id) : row.link)
+    ids.push(row.drive_id)
   }
-  if (links.size === needed.length) return links
+  if (links.size === needed.length) return { links, ids }
   const owner = await db.prepare("SELECT state FROM forms_jobs WHERE id = ? AND state IN ('pending', 'leased')").bind(`${submission.id}:owner`).first()
   if (owner) throw new DeliveryError('sheet_files_pending', 'wait')
   throw new DeliveryError('sheet_files_missing', 'hold')
@@ -117,10 +126,19 @@ async function setStatus (db, { job, token, row, status, now }) {
     .bind(status, now, row.submission_id, job.id, token), job, token)
 }
 
+// The account whose Drive holds the files (frozen in the owner notice) shares them.
+async function shareFiles ({ env, db, providers, submission, ids }) {
+  const owner = await db.prepare('SELECT authority FROM forms_jobs WHERE id = ?').bind(`${submission.id}:owner`).first()
+  const stored = owner ? JSON.parse(owner.authority) : null
+  const drive = stored?.files?.drive || stored
+  if (drive?.provider !== 'gmail') throw new DeliveryError('sheet_share_unavailable', 'hold')
+  await providers.gmail.shareFiles({ env, authority: drive, fileIds: ids, signal: AbortSignal.timeout(SHEET_TIMEOUT_MS) })
+}
+
 async function exportRow ({ env, db, providers, now, job, token, authority }) {
   const submission = await loadSubmission(db, job.submission_id)
   if (!submission) return markFailed(db, job.id, token, now(), 'submission_missing')
-  const links = await fileLinks(db, submission, authority)
+  const { links, ids } = await fileLinks(db, submission, authority)
   const api = await providers.gmail.sheets({ env, authority, signal: AbortSignal.timeout(SHEET_TIMEOUT_MS) })
   const tab = await api.tab(authority.sheet.tab)
   if (!tab) throw new DeliveryError('sheet_tab_missing', 'hold')
@@ -169,6 +187,8 @@ async function exportRow ({ env, db, providers, now, job, token, authority }) {
       throw new DeliveryError('sheet_header_changed', 'hold')
     }
     if (!await extendLease(db, job.id, token, now())) throw Object.assign(new Error('lease_lost'), { kind: 'lost' })
+    // Public links must work as soon as the row exists.
+    if (authority.sheet.public && ids.length) await shareFiles({ env, db, providers, submission, ids })
     await setStatus(db, { job, token, row, status: 'writing', now: now() })
     row = { ...row, status: 'writing' }
     await api.write(tab.sheetId, cells, row.row_number, wanted)

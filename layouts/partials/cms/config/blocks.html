@@ -393,6 +393,7 @@
   (partial "cms/field" (dict "var" `form_sheet_tab`       "name" `tab`                                                                          ))
   (partial "cms/field" (dict "var" `form_sheet_account`   "name" `account`                                                                      ))
   (partial "cms/field" (dict "var" `form_sheet_tz`        "name" `tz`                                                                           ))
+  (partial "cms/field" (dict "var" `form_sheet_files`     "name" `files`                                                                        ))
   (partial "cms/field" (dict
     "var"    `form_sheet`
     "name"   `sheet`
@@ -402,6 +403,7 @@
       `~form_sheet_tab`
       `~form_sheet_account`
       `~form_sheet_tz`
+      `~form_sheet_files`
     )
   ))
   (partial "cms/field" (dict "var" `form_labels`          "name" `labels`  "widget" `select` "opts" `~opts_labels` "alt" `styles_form_labels` ))

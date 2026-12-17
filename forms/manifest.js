@@ -31,10 +31,11 @@ function validSpec (spec) {
     (field.required === undefined || typeof field.required === 'boolean') && text(field.showIf) && text(field.reqIf) && text(field.group))
 }
 
-// `sheet: { id, tab, account?, tz? }` from the project, never from the visitor.
+// `sheet: { id, tab, account?, tz?, files? }` from the project, never from the visitor.
 function validSheet (sheet) {
   if (!sheet || typeof sheet !== 'object' || Array.isArray(sheet)) return false
-  if (Object.keys(sheet).some(key => !['id', 'tab', 'account', 'tz'].includes(key))) return false
+  if (Object.keys(sheet).some(key => !['id', 'tab', 'account', 'tz', 'files'].includes(key))) return false
+  if (sheet.files !== undefined && !['', 'private', 'public'].includes(sheet.files)) return false
   if (typeof sheet.id !== 'string' || !/^[A-Za-z0-9_-]{20,200}$/.test(sheet.id)) return false
   // eslint-disable-next-line no-control-regex
   if (typeof sheet.tab !== 'string' || !sheet.tab || sheet.tab.length > 100 || /[\x00-\x1f\x7f]/.test(sheet.tab)) return false

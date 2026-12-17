@@ -3,7 +3,7 @@ Partial: func/form-manifest
 Purpose: Publish the server policy of one Worker form for core/forms/scripts/build-manifest.js.
 Context: dict with `id`, `page`, `title`, `subject`, `mail`, `account`, `confirm`, `inputs`, `keys` (input types that submit values)
   and optional `enrich` (server-side enrichment, e.g. the cart quote request: {type, cart}) and `sheet` (export to an
-  existing Google Sheets tab: {id, tab, account, tz}; core/forms/sheets.js).
+  existing Google Sheets tab: {id, tab, account, tz, files}; core/forms/sheets.js).
 Renders: Nothing.
 Side effects: Publishes public/_forms/<hash>.json; the post-build script moves it out of public/.
 */ -}}
@@ -84,6 +84,7 @@ Side effects: Publishes public/_forms/<hash>.json; the post-build script moves i
   {{- $sheet := dict "id" (string (.id | default "")) "tab" (string (.tab | default "")) -}}
   {{- with .account }}{{ $sheet = merge $sheet (dict "account" (string .)) }}{{ end -}}
   {{- with .tz }}{{ $sheet = merge $sheet (dict "tz" (string .)) }}{{ end -}}
+  {{- with .files }}{{ $sheet = merge $sheet (dict "files" (string .)) }}{{ end -}}
   {{- $spec = merge $spec (dict "sheet" $sheet) -}}
 {{- end -}}
 {{- $resource := resources.FromString (printf "_forms/%s.json" (md5 (print .page "#" .id))) ($spec | jsonify) -}}

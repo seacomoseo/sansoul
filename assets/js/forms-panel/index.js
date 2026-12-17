@@ -311,7 +311,10 @@ const REASONS = {
     sheet_destination_changed: 'La pestaña cambió después de empezar a escribir',
     sheet_cell_too_large: 'Un valor supera el límite de 50.000 caracteres por celda',
     sheet_files_pending: 'Espera a que los archivos se guarden en Drive',
-    sheet_files_missing: 'Los archivos no están en Drive: no hay enlaces para la hoja'
+    sheet_files_missing: 'Los archivos no están en Drive: no hay enlaces para la hoja',
+    sheet_share_unavailable: 'Los archivos no están en un Drive de Gmail que pueda compartirlos',
+    drive_share_rejected_403: 'Drive no permite compartir los archivos con cualquiera que tenga el enlace',
+    drive_file_missing: 'Un archivo ya no está en Drive'
   },
   en: {
     review: 'In review: possible spam or unexpected data',
@@ -350,7 +353,10 @@ const REASONS = {
     sheet_destination_changed: 'The tab changed after writing started',
     sheet_cell_too_large: 'A value exceeds the 50,000-character cell limit',
     sheet_files_pending: 'Waiting for the files to be stored in Drive',
-    sheet_files_missing: 'The files are not in Drive: no links for the sheet'
+    sheet_files_missing: 'The files are not in Drive: no links for the sheet',
+    sheet_share_unavailable: 'The files are not in a Gmail Drive that can share them',
+    drive_share_rejected_403: 'Drive does not allow sharing the files with anyone who has the link',
+    drive_file_missing: 'A file is no longer in Drive'
   }
 }[lang]
 const SPAM = {

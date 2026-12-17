@@ -109,6 +109,27 @@ export function createGmailProvider ({ fetch }) {
         throw error
       }
     },
+    // Public links for the sheet (`sheet.files: public`): the Drive account that
+    // stored the files shares them; same identity checks as storeFiles.
+    async shareFiles ({ env, authority, fileIds, signal }) {
+      let value
+      try {
+        value = await credential(env, authority.ref)
+      } catch {
+        throw new DeliveryError('drive_account_missing', 'hold')
+      }
+      const fingerprint = (await sha256Hex(`${value.client_id}\n${value.account.toLowerCase()}`)).slice(0, 32)
+      if (fingerprint !== authority.fingerprint) throw new DeliveryError('authority_drift', 'hold')
+      const { token, scopes } = await accessToken(value, fingerprint, signal)
+      if (!scopes.includes(DRIVE_SCOPE)) throw new DeliveryError('drive_scope_missing', 'hold')
+      try {
+        for (const fileId of fileIds) await drive.share({ token, fileId, signal })
+      } catch (error) {
+        if (error.unauthorized) tokens.delete(fingerprint)
+        if (error.kind === 'fatal') throw new DeliveryError(error.code, 'hold')
+        throw error
+      }
+    },
     // Sheets client for a frozen sheet authority: same credential reference,
     // same OAuth client and account, and a scope that can open the file.
     async sheets ({ env, authority, signal }) {
