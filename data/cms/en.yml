@@ -940,6 +940,16 @@ form_confirm_intro: Introductory Text
 form_confirm_intro_hint: Markdown content displayed before the submitted data. Insert parameter values with double brackets, for example `[[Name]]`.
 form_confirm_notice: Automatic Notice
 form_confirm_notice_hint: Markdown content displayed after the submitted data. Insert parameter values with double brackets, for example `[[Name]]`.
+form_sheet: Google Sheet
+form_sheet_hint: Adds each submission as a row to an existing Google Sheets tab (Worker backend). Columns are found by their header, which must match each field name, plus `_submission_id` and, when present, `Timestamp`, `URL` and `CC`.
+form_sheet_id: Spreadsheet ID
+form_sheet_id_hint: The part between `/d/` and `/edit` in the spreadsheet address
+form_sheet_tab: Tab
+form_sheet_tab_hint: Exact name of the existing tab; it is never created or moved
+form_sheet_account: Google account
+form_sheet_account_hint: Project credential reference that writes to the sheet and can open it. Empty uses the form's sending account or the project default.
+form_sheet_tz: Time zone
+form_sheet_tz_hint: Zone of the `Timestamp` column, for example `Europe/Madrid` (default)
 input_name: Name
 input_name_hint: Name of the field
 input_label: Visible Name

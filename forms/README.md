@@ -282,6 +282,91 @@ envíos más antiguos cuyos trabajos estén cerrados (enviados o fallidos), con
 sus bytes de KV; los retenidos esperan a una persona. Corre en el dispatch y
 en el cron. Los archivos ya copiados a Drive se quedan en Drive.
 
+## Exportar a una hoja de Google Sheets (`sheet`, 14.49.0)
+
+Opcional y por formulario. D1 sigue siendo el registro canónico: el envío se
+guarda y se avisa igual aunque la hoja falle. Además, cada envío añade una fila
+en una pestaña **existente** de una hoja de Google. La configuración viene del
+proyecto (manifiesto del Worker), nunca del visitante: un `_sheetname` o
+cualquier otro campo oculto no elige hoja ni pestaña.
+
+```yaml
+form:
+  id: form-alta
+  account: lagrantribunomada        # cuenta del aviso (opcional)
+  sheet:
+    id: 1twSswNCKzAZEeFf5v89ge2xUZ4Mz4xD8lTCqs6BskAY   # entre /d/ y /edit
+    tab: Socios                     # nombre exacto; no se crea ni se mueve
+    account: lagrantribunomada      # referencia de FORMS_GMAIL_CREDENTIALS
+    tz: Europe/Madrid               # zona de Timestamp (por defecto)
+```
+
+`sheet.account` es una referencia de `FORMS_GMAIL_CREDENTIALS` (o un grant
+conectado desde el panel); sin ella, la de `form.account` y después
+`FORMS_GMAIL_DEFAULT`. Esa cuenta escribe en la hoja y necesita:
+
+- un grant con `drive.file` (o `spreadsheets`/`drive`) y `openid email` (se
+  comprueba la cuenta como en Gmail; `gmail.send` no hace falta solo para la
+  hoja);
+- acceso a ese archivo para **ese cliente OAuth**: con `drive.file`, la hoja
+  debe haberse elegido con el Picker de Google con el mismo cliente (o haberla
+  creado la app). Ser propietario de la hoja no basta;
+- la API de Google Sheets activada en el proyecto de Google Cloud del cliente
+  OAuth (si no, Google responde 403 y el trabajo queda retenido).
+
+**Columnas.** Se leen las cabeceras de la fila 1 y se escriben solo las
+celdas cuyo encabezado coincide con el nombre de un campo del formulario o con
+una columna de sistema: `Timestamp` (fecha y hora del envío en `tz`, como fecha
+de Sheets con formato `yyyy-mm-dd hh:mm:ss`), `URL`
+(`https://<dominio><página>#<id del formulario>`), `CC` (destinatarios del
+aviso) y `_submission_id` (obligatoria: identifica la fila). Un campo del
+formulario con uno de esos nombres manda sobre la columna de sistema. Todos los
+campos del formulario (salvo los que empiezan por `_`) necesitan su columna; el
+orden da igual. Valores repetidos (casillas, archivos) se unen con `, `. Los
+archivos se escriben como enlaces de Drive: un formulario con `sheet` guarda
+siempre sus archivos en Drive (aunque viajen adjuntos) y la fila espera a que
+el aviso los suba. El resto de columnas (fórmulas, `Pagada`, notas) no se toca:
+las celdas se escriben una a una, nunca una fila entera. No se escribe IP ni
+User Agent.
+
+**Fila.** Antes de escribir se reserva la fila en D1 (`forms_sheet_rows`):
+la siguiente a la última con valor en alguna columna gestionada y a cualquier
+otra reserva abierta de la misma pestaña. Las fórmulas arrastradas en columnas
+no gestionadas no cuentan; en las gestionadas, sí. Si la rejilla termina antes
+de esa fila, se amplía con `appendDimension`. Justo antes de escribir se
+comprueba que las celdas siguen vacías (si alguien escribió ahí, la reserva baja
+a la siguiente fila libre) y que la cabecera no ha cambiado; después se leen y
+se comparan. Una respuesta perdida se resuelve leyendo esas mismas celdas en el
+siguiente intento: si están, la fila cuenta como escrita; si están vacías, se
+escriben otra vez los mismos valores; si hay otros datos, queda retenida
+(`sheet_row_conflict`) y nunca se añade una segunda fila.
+
+**Trabajo y panel.** La exportación es un trabajo más del envío (canal
+`sheet`, tras el aviso y la confirmación), con la cola, los reintentos y las
+decisiones del correo: aparece en el detalle como «Fila en la hoja de cálculo»
+con la pestaña y la fila. Errores de red, 429 y 5xx se reintentan; quedan
+`held` (en Atención) la falta de cuenta (`sheet_unconfigured`), de permiso
+(`sheet_scope_missing`, `sheet_access_denied`), la hoja o pestaña inexistente,
+una cabecera sin las columnas necesarias o con nombres repetidos
+(`sheet_header_missing`, `sheet_header_duplicate`), una cabecera que cambió a
+mitad de escritura, un conflicto en la fila, una celda de más de 50.000
+caracteres (se retiene sin recortar) o archivos que no llegaron a Drive.
+«Reintentar» lo vuelve a intentar con la misma autoridad (o, si faltaba la
+cuenta, con la que la referencia tenga ahora); «Descartar» lo cierra. Los
+envíos en revisión y los previews (`FORMS_PROVIDER = "hold"`) no exportan.
+Los trabajos `sheet` no cuentan en los correos enviados en 24 h.
+
+**Límites.** Una exportación usa unas 8–10 subpeticiones (token, metadatos,
+cabecera dos veces, ocupación, lectura, escritura y comprobación; una más si
+amplía la rejilla), así que cabe en la misma invocación que el aviso y la
+confirmación (Workers Free: 50). Cuando el aviso sube archivos a Drive, la fila
+se escribe en la siguiente pasada (cron cada 15 minutos o dispatch del panel).
+Las APIs de valores de Sheets no tienen bloqueo: el Worker debe ser el único
+que añade filas a esa pestaña, y mientras haya exportaciones pendientes no
+conviene ordenar, insertar ni borrar filas por encima de las reservadas.
+Cambiar la cabecera o mover columnas es seguro: las columnas se buscan por
+nombre en cada intento.
+
 ## Importar el histórico de Google Sheets
 
 **Hoja central (Apps Script compartido):** `sh do new --only cloudflare,forms-history`
@@ -305,7 +390,7 @@ formularios del Worker: la build publica la identidad del sitio
 ## Pruebas
 
 `pnpm run test:forms` usa D1 y KV locales de workerd y un Google falso
-(OAuth, Gmail y Drive). No envía correos reales, no escribe en Drive ni
+(OAuth, Gmail, Drive y Sheets). No envía correos reales, no escribe en Drive ni
 certifica la CPU de Workers Free en la nube.
 
 ## Formularios de páginas estáticas (`params.static_forms`)

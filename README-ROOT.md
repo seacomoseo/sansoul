@@ -1479,6 +1479,22 @@ form:
   ajax: true
 ```
 
+### Añadir cada envío a una hoja de Google (`form.sheet`)
+
+Desde 14.49.0, un formulario del Worker puede añadir además cada envío como fila de una pestaña existente de Google
+Sheets, sin Apps Script. Se configura en el propio formulario y las columnas se buscan por su cabecera (el nombre de
+cada campo, más `_submission_id` y, si existen, `Timestamp`, `URL` y `CC`); las demás columnas y sus fórmulas no se
+tocan. La cuenta de `sheet.account` debe estar en `FORMS_GMAIL_CREDENTIALS` con acceso a la hoja. Detalle, permisos y
+límites en [forms/README.md](forms/README.md#exportar-a-una-hoja-de-google-sheets-sheet-14490).
+
+```yaml
+form:
+  sheet:
+    id: <ID de la hoja>
+    tab: Socios
+    account: <referencia de la cuenta>
+```
+
 ## Publicar imágenes externas desde el propio dominio
 
 `data/config.yml` admite `imgs_remote: true`. Durante la compilación, las imágenes

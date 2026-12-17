@@ -941,6 +941,16 @@ form_confirm_intro: Texto inicial
 form_confirm_intro_hint: Contenido Markdown que aparece antes de los datos enviados. Puedes insertar valores con el nombre del parámetro entre corchetes dobles, por ejemplo `[[Nombre]]`.
 form_confirm_notice: Aviso automático
 form_confirm_notice_hint: Contenido Markdown que aparece después de los datos enviados. Puedes insertar valores con el nombre del parámetro entre corchetes dobles, por ejemplo `[[Nombre]]`.
+form_sheet: Hoja de Google
+form_sheet_hint: Añade cada envío como una fila en una pestaña existente de Google Sheets (backend Worker). Las columnas se buscan por su cabecera, que debe coincidir con el nombre de cada campo, más `_submission_id` y, si existen, `Timestamp`, `URL` y `CC`.
+form_sheet_id: ID de la hoja
+form_sheet_id_hint: Lo que va entre `/d/` y `/edit` en la dirección de la hoja de cálculo
+form_sheet_tab: Pestaña
+form_sheet_tab_hint: Nombre exacto de la pestaña existente; no se crea ni se mueve
+form_sheet_account: Cuenta de Google
+form_sheet_account_hint: Referencia de la credencial del proyecto que escribe en la hoja y tiene acceso a ella. Vacío usa la cuenta de envío del formulario o la cuenta por defecto.
+form_sheet_tz: Zona horaria
+form_sheet_tz_hint: Zona de la columna `Timestamp`, por ejemplo `Europe/Madrid` (por defecto)
 input_name: Nombre
 input_name_hint: Nombre que tendrá el campo
 input_label: Nombre Visible

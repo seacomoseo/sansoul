@@ -1,4 +1,5 @@
 import { UNCONFIGURED } from './delivery.js'
+import { exportSheet } from './sheets.js'
 import { renderConfirmation, renderOwner } from './render.js'
 import { brevoAcceptsFiles } from '../mail/providers/http.js'
 import {
@@ -154,6 +155,11 @@ export async function dispatch ({ env, db, kv, providers, now = Date.now, submis
     const job = await claimJob(db, id, token, now())
     if (!job) continue
     processed++
+    // A sheet export takes ~8 subrequests and well under the 30 s of waitUntil.
+    if (job.channel === 'sheet') {
+      await exportSheet({ env, db, providers, now, job, token })
+      continue
+    }
     await deliver({ env, db, kv, providers, now, job, token, driveTimeoutMs, deadline })
     // A Drive job can use ~40 of the 50 subrequests of a Free invocation.
     if (job.channel === 'owner' && usesDrive(JSON.parse(job.authority).files)) return { processed, hasMore: true }

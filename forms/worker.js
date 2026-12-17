@@ -139,7 +139,7 @@ async function submit ({ request, env, ctx, manifest, providers, enrichers, now 
     // waitUntil stops 30 s after the response: Drive gets 25 s here; a send
     // that would not fit in what is left, and anything unfinished, goes to the
     // admin dispatch or the optional cron.
-    due && dispatch({ env, db, kv, providers, now, submissionId: parsed.submissionId, limit: 2, driveTimeoutMs: 25000, deadline: now() + WAIT_UNTIL_MS })
+    due && dispatch({ env, db, kv, providers, now, submissionId: parsed.submissionId, limit: 3, driveTimeoutMs: 25000, deadline: now() + WAIT_UNTIL_MS })
       .catch(error => console.error('forms_dispatch_error', error?.name, String(error?.message).slice(0, 200)))
   ])
   if (ctx?.waitUntil) ctx.waitUntil(work)

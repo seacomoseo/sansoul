@@ -104,9 +104,13 @@ export async function recoverExpiredLeases (db, now) {
   ).bind(now, MAX_ATTEMPTS, BACKOFF_MS[0]).run()
 }
 
+// Owner notice first (it stores the Drive files a sheet row links), then the
+// visitor confirmation, then the sheet export.
+export const CHANNEL_ORDER = "CASE channel WHEN 'owner' THEN 0 WHEN 'confirmation' THEN 1 ELSE 2 END"
+
 export async function dueJobs (db, now, { submissionId, limit }) {
   const query = submissionId
-    ? db.prepare("SELECT id FROM forms_jobs WHERE submission_id = ? AND state = 'pending' AND next_attempt_at <= ? ORDER BY channel DESC LIMIT ?").bind(submissionId, now, limit)
+    ? db.prepare(`SELECT id FROM forms_jobs WHERE submission_id = ? AND state = 'pending' AND next_attempt_at <= ? ORDER BY ${CHANNEL_ORDER} LIMIT ?`).bind(submissionId, now, limit)
     : db.prepare("SELECT id FROM forms_jobs WHERE state = 'pending' AND next_attempt_at <= ? ORDER BY next_attempt_at, id LIMIT ?").bind(now, limit)
   return (await query.all()).results.map(row => row.id)
 }
@@ -153,6 +157,18 @@ export function markRetry (db, id, token, now, code, attempts) {
 // for the next drain, without spending an attempt.
 export function markDeferred (db, id, token, now) {
   return fenced(db, "UPDATE forms_jobs SET state = 'pending', next_attempt_at = ?, attempts = MAX(attempts - 1, 0), last_error = 'deferred', lease_token = NULL, lease_until = NULL, updated_at = ?", [now, now], id, token)
+}
+
+// Waiting for another job (the sheet export for the owner's Drive links):
+// back to the queue later without spending an attempt.
+export function markWaiting (db, id, token, now, delayMs, code) {
+  return fenced(db, "UPDATE forms_jobs SET state = 'pending', next_attempt_at = ?, attempts = MAX(attempts - 1, 0), last_error = ?, lease_token = NULL, lease_until = NULL, updated_at = ?", [now + delayMs, code, now], id, token)
+}
+
+// A full lease for the write that follows (a sheet write is reconciled by
+// reading it back, so it never marks the job as sending).
+export function extendLease (db, id, token, now) {
+  return fenced(db, 'UPDATE forms_jobs SET lease_until = ?, updated_at = ?', [now + LEASE_MS, now], id, token)
 }
 
 export function markFailed (db, id, token, now, code) {

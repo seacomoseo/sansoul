@@ -6,8 +6,8 @@ import { WAIT_UNTIL_MS, dispatch, purgeFiles } from './dispatch.js'
 import { FormsError, jsonResponse, jsonTextResponse, timingSafeEqual } from './http.js'
 import { connectRef, finishConnect, googleConfigured, listGrants, startConnect } from './grants.js'
 import { safeFileName } from './intake.js'
-import { loadSubmission, queueResend, replaceReleasedJob, requireDatabase, resolveHeld } from './store.js'
-import { UNCONFIGURED, resolveRelease } from './delivery.js'
+import { CHANNEL_ORDER, loadSubmission, queueResend, replaceReleasedJob, requireDatabase, resolveHeld } from './store.js'
+import { SHEET_UNCONFIGURED, UNCONFIGURED, resolveRelease, resolveSheetRelease } from './delivery.js'
 import { resolveAccountId } from '../mail/accounts.js'
 
 const DAY_MS = 24 * 3600 * 1000
@@ -112,7 +112,7 @@ async function summary (db, env, manifest, now) {
     db.prepare("SELECT COUNT(*) AS n FROM forms_jobs WHERE state IN ('pending', 'leased')"),
     db.prepare(
       `SELECT json_extract(authority, '$.account') AS account, json_extract(authority, '$.provider') AS provider, COUNT(*) AS sent FROM forms_jobs
-       WHERE state = 'sent' AND updated_at >= ? GROUP BY account, provider`
+       WHERE state = 'sent' AND channel <> 'sheet' AND updated_at >= ? GROUP BY account, provider`
     ).bind(time - DAY_MS),
     db.prepare('SELECT COUNT(*) AS files, SUM(CASE WHEN verified_at IS NULL THEN 1 ELSE 0 END) AS pending FROM forms_drive_files'),
     db.prepare("SELECT COUNT(*) AS n FROM forms_jobs WHERE state = 'held' AND last_error = ?").bind(UNCONFIGURED)
@@ -152,7 +152,7 @@ function quoteForms (manifest) {
 // review queue and discards told apart.
 const STATE_SQL = `(SELECT CASE WHEN j.state = 'held' AND j.last_error = 'review' THEN 'review'
   WHEN j.state = 'failed' AND j.last_error = 'discarded' THEN 'discarded' ELSE j.state END
-  FROM forms_jobs j WHERE j.submission_id = s.id ORDER BY j.channel DESC, j.id LIMIT 1)`
+  FROM forms_jobs j WHERE j.submission_id = s.id ORDER BY ${CHANNEL_ORDER.replaceAll('channel', 'j.channel')}, j.id LIMIT 1)`
 // Value of one field (repeated fields joined, as in the panel).
 const FIELD_SQL = "(SELECT group_concat(json_extract(f.value, '$[1]'), ', ') FROM json_each(s.fields) f WHERE json_extract(f.value, '$[0]') = ?)"
 const NOTE_SQL = '(SELECT note FROM forms_annotations WHERE submission_id = s.id)'
@@ -329,7 +329,7 @@ async function list (db, url) {
   const formColumns = first && query.form ? results[query.group ? 3 : 2] : null
   const page = rows.slice(0, size)
   const jobs = page.length
-    ? (await db.prepare('SELECT submission_id, channel, state, last_error, attempts, updated_at FROM forms_jobs WHERE submission_id IN (SELECT value FROM json_each(?)) ORDER BY channel DESC')
+    ? (await db.prepare(`SELECT submission_id, channel, state, last_error, attempts, updated_at FROM forms_jobs WHERE submission_id IN (SELECT value FROM json_each(?)) ORDER BY ${CHANNEL_ORDER}`)
         .bind(JSON.stringify(page.map(row => row.id))).all()).results
     : []
   const last = page[page.length - 1]
@@ -374,8 +374,11 @@ async function detail (db, id, delivery) {
        COALESCE(json_extract(sent_via, '$.provider'), json_extract(authority, '$.provider')) AS provider,
        COALESCE(json_extract(sent_via, '$.account'), json_extract(authority, '$.account')) AS account, sent_via IS NOT NULL AS via_fallback,
        json_extract(authority, '$.to') AS recipients, json_extract(authority, '$.files.mode') AS files_mode
-     FROM forms_jobs WHERE submission_id = ? ORDER BY channel DESC, updated_at DESC, rowid DESC`
+     FROM forms_jobs WHERE submission_id = ? ORDER BY ${CHANNEL_ORDER}, updated_at DESC, rowid DESC`
   ).bind(id).all()).results
+  const sheetRow = jobs.some(job => job.channel === 'sheet')
+    ? await db.prepare('SELECT row_number, status FROM forms_sheet_rows WHERE submission_id = ?').bind(id).first()
+    : null
   const owner = jobs.filter(job => job.channel === 'owner')
   const previouslySent = owner.find(job => job.state === 'sent')
   const current = previouslySent && !owner.some(job => job.state !== 'sent' && job.last_error !== 'discarded') &&
@@ -413,9 +416,16 @@ async function detail (db, id, delivery) {
       ...(job.via_fallback ? { fallback: true } : {}),
       recipients: job.channel === 'owner' ? parse(job.recipients, []) : [],
       filesMode: job.files_mode || null,
-      ref: job.provider_ref || null
+      ref: job.provider_ref || null,
+      ...(job.channel === 'sheet' ? { sheet: sheetInfo(job, sheetRow) } : {})
     }))
   }
+}
+
+// Tab and reserved row of a sheet export (the spreadsheet ID stays private).
+function sheetInfo (job, row) {
+  const authority = parse(job.authority, {})
+  return { tab: authority.sheet?.tab || null, row: row?.row_number || null, status: row?.status || null }
 }
 
 async function resendOwner ({ db, env, manifest, mailer, source, request, now }) {
@@ -479,11 +489,13 @@ export function retentionDays (env) {
 export async function deleteSubmissions (db, kv, ids) {
   const list = JSON.stringify(ids)
   const inList = 'SELECT value FROM json_each(?1)'
-  const [, , removed, remaining] = await db.batch([
+  const [, , , removed, remaining] = await db.batch([
     db.prepare(`DELETE FROM forms_jobs WHERE submission_id IN (${inList})
       AND submission_id NOT IN (SELECT submission_id FROM forms_jobs WHERE state IN ('pending', 'leased') AND submission_id IN (${inList}))`).bind(list),
     db.prepare(`DELETE FROM forms_drive_files WHERE submission_id IN (${inList})
       AND NOT EXISTS (SELECT 1 FROM forms_jobs j WHERE j.submission_id = forms_drive_files.submission_id)`).bind(list),
+    db.prepare(`DELETE FROM forms_sheet_rows WHERE submission_id IN (${inList})
+      AND NOT EXISTS (SELECT 1 FROM forms_jobs j WHERE j.submission_id = forms_sheet_rows.submission_id)`).bind(list),
     db.prepare(`DELETE FROM forms_submissions WHERE id IN (${inList})
       AND NOT EXISTS (SELECT 1 FROM forms_jobs j WHERE j.submission_id = forms_submissions.id) RETURNING id, files, files_purged_at`).bind(list),
     db.prepare(`SELECT id FROM forms_submissions WHERE id IN (${inList})`).bind(list)
@@ -518,6 +530,14 @@ export async function releaseOrDiscard ({ db, env, mailer, manifest, id, action,
     const row = await db.prepare("SELECT submission_id, channel, authority, last_error FROM forms_jobs WHERE id = ? AND state IN ('held', 'failed') AND IFNULL(last_error, '') <> 'discarded'").bind(id).first()
     if (!row) return false
     const stored = JSON.parse(row.authority)
+    if (row.channel === 'sheet') {
+      if (stored.provider === 'pending' || stored.provider === 'hold') {
+        const authority = await resolveSheetRelease({ env, mailer, stored })
+        if (!authority) throw new FormsError(SHEET_UNCONFIGURED, 409)
+        return replaceReleasedJob(db, id, row, authority, now())
+      }
+      return resolveHeld(db, id, action, now())
+    }
     if (stored.provider === 'pending' || stored.provider === 'hold' || (stored.provider === 'brevo' && row.last_error === 'brevo_rejected_400')) {
       const submission = await loadSubmission(db, row.submission_id)
       const authority = submission && await resolveRelease({ env, mailer, channel: row.channel, stored, submission, manifest, resend: stored.files?.mode === 'resend' })
@@ -592,7 +612,7 @@ export async function admin ({ request, env, ctx, path, manifest, providers, fet
     if (!ids?.length || ids.length > DELETE_MAX || !ids.every(id => typeof id === 'string' && /^[A-Za-z0-9-]{16,64}$/.test(id))) throw new FormsError('invalid_ids')
     return jsonResponse(await deleteSubmissions(db, kv, ids))
   }
-  const job = path.match(/^jobs\/([A-Za-z0-9-]{16,64}:(owner|confirmation)(?::[a-f0-9-]{36})?)\/(release|discard|resend)$/)
+  const job = path.match(/^jobs\/([A-Za-z0-9-]{16,64}:(owner|confirmation|sheet)(?::[a-f0-9-]{36})?)\/(release|discard|resend)$/)
   if (job) {
     const [, id, channel, action] = job
     let submissionId = id.split(':')[0]
@@ -609,7 +629,7 @@ export async function admin ({ request, env, ctx, path, manifest, providers, fet
     }
     if (submissionId && action !== 'discard') {
       // Send right away; the scheduled drain picks up whatever does not finish.
-      const work = dispatch({ env, db, kv, providers, now, submissionId, limit: 2, driveTimeoutMs: 25000, deadline: now() + WAIT_UNTIL_MS })
+      const work = dispatch({ env, db, kv, providers, now, submissionId, limit: 3, driveTimeoutMs: 25000, deadline: now() + WAIT_UNTIL_MS })
         .catch(error => console.error('forms_dispatch_error', error?.name, String(error?.message).slice(0, 200)))
       if (ctx?.waitUntil) ctx.waitUntil(work)
       else await work

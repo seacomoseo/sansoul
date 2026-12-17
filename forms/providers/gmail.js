@@ -2,6 +2,7 @@ import { FormsError, sha256Hex } from '../http.js'
 import { buildMime, validAddress } from '../mime.js'
 import { DRIVE_SCOPE, createDrive } from './drive.js'
 import { DeliveryError } from './errors.js'
+import { SHEETS_SCOPES, createSheets } from './sheets.js'
 import { loadGrant } from '../grants.js'
 
 const TOKEN_URL = 'https://oauth2.googleapis.com/token'
@@ -35,7 +36,8 @@ export function createGmailProvider ({ fetch }) {
 
   const drive = createDrive({ fetch })
 
-  // Returns the attested access token and its granted scopes.
+  // Returns the attested access token and its granted scopes; each use checks
+  // the scope it needs (gmail.send to send, drive.file for Drive and Sheets).
   async function accessToken (value, fingerprint, signal) {
     const cached = tokens.get(fingerprint)
     if (cached && cached.expiresAt > Date.now() + 60000) return cached
@@ -53,7 +55,6 @@ export function createGmailProvider ({ fetch }) {
     if (!response.ok || typeof data.access_token !== 'string') {
       throw new DeliveryError(response.status === 400 || response.status === 401 ? 'gmail_grant_invalid' : 'gmail_token_failed', response.status >= 500 ? 'retry' : 'fatal')
     }
-    if (typeof data.scope === 'string' && !data.scope.split(' ').includes(SEND_SCOPE)) throw new DeliveryError('gmail_scope_missing', 'fatal')
     // Attest the account behind the grant; a reference alone proves nothing.
     let info
     try {
@@ -65,7 +66,6 @@ export function createGmailProvider ({ fetch }) {
     // tokeninfo only returns `email` when the grant includes the email scope.
     if (!info?.email) throw new DeliveryError('gmail_identity_unverified', 'fatal')
     if (String(info.email).toLowerCase() !== value.account.toLowerCase()) throw new DeliveryError('gmail_identity_mismatch', 'fatal')
-    if (!String(info.scope || '').split(' ').includes(SEND_SCOPE)) throw new DeliveryError('gmail_scope_missing', 'fatal')
     const expiresIn = Number(data.expires_in) > 0 ? Number(data.expires_in) : 600
     const grant = { token: data.access_token, scopes: String(info.scope || '').split(' '), expiresAt: Date.now() + expiresIn * 1000 }
     tokens.set(fingerprint, grant)
@@ -109,6 +109,21 @@ export function createGmailProvider ({ fetch }) {
         throw error
       }
     },
+    // Sheets client for a frozen sheet authority: same credential reference,
+    // same OAuth client and account, and a scope that can open the file.
+    async sheets ({ env, authority, signal }) {
+      let value
+      try {
+        value = await credential(env, authority.ref)
+      } catch {
+        throw new DeliveryError('sheet_account_missing', 'hold')
+      }
+      const fingerprint = (await sha256Hex(`${value.client_id}\n${value.account.toLowerCase()}`)).slice(0, 32)
+      if (fingerprint !== authority.fingerprint) throw new DeliveryError('authority_drift', 'hold')
+      const { token, scopes } = await accessToken(value, fingerprint, signal)
+      if (!scopes.some(scope => SHEETS_SCOPES.includes(scope))) throw new DeliveryError('sheet_scope_missing', 'hold')
+      return createSheets({ fetch, token, spreadsheetId: authority.sheet.id, signal, onUnauthorized: () => tokens.delete(fingerprint) })
+    },
     async send ({ env, authority, message, signal, beforeSend }) {
       try {
         return await deliver({ env, authority, value: await credential(env, authority.ref), message, signal, beforeSend })
@@ -127,7 +142,8 @@ export function createGmailProvider ({ fetch }) {
   }
 
   async function deliver ({ authority, value, message, signal, beforeSend }) {
-    const { token } = await accessToken(value, authority.fingerprint, signal)
+    const { token, scopes } = await accessToken(value, authority.fingerprint, signal)
+    if (!scopes.includes(SEND_SCOPE)) throw new DeliveryError('gmail_scope_missing', 'fatal')
     let mime
     try {
       mime = buildMime({ ...message, from: authority.account })

@@ -27,6 +27,11 @@ const T = {
     delivery: 'Entrega',
     owner: 'Aviso al propietario',
     confirmation: 'Confirmación al visitante',
+    sheet: 'Fila en la hoja de cálculo',
+    sheetRow: (tab, row) => `Pestaña «${tab}»${row ? `, fila ${row}` : ''}`,
+    sheetWritten: 'Fila escrita y comprobada en la hoja.',
+    retrySheet: 'Reintentar',
+    discardSheetConfirm: 'La fila no se escribirá en la hoja. ¿Descartar?',
     to: 'Para',
     from: 'Cuenta',
     attempts: n => n === 1 ? 'intento' : 'intentos',
@@ -150,6 +155,11 @@ const T = {
     delivery: 'Delivery',
     owner: 'Owner notification',
     confirmation: 'Visitor confirmation',
+    sheet: 'Spreadsheet row',
+    sheetRow: (tab, row) => `Tab “${tab}”${row ? `, row ${row}` : ''}`,
+    sheetWritten: 'Row written and read back from the sheet.',
+    retrySheet: 'Retry',
+    discardSheetConfirm: 'The row will not be written to the sheet. Discard?',
     to: 'To',
     from: 'Account',
     attempts: n => n === 1 ? 'attempt' : 'attempts',
@@ -287,7 +297,21 @@ const REASONS = {
     resend_unavailable: 'Ya hay otro intento o cambió el historial. Actualiza antes de reenviar.',
     resend_account_changed: 'Cambió la cuenta de envío. Actualiza antes de reenviar.',
     smtp_send_ambiguous: 'Respuesta dudosa del servidor: comprueba el buzón antes de reenviar',
-    smtp_auth_failed: 'El servidor SMTP rechazó el usuario o la contraseña'
+    smtp_auth_failed: 'El servidor SMTP rechazó el usuario o la contraseña',
+    sheet_unconfigured: 'Falta la cuenta de Google que escribe en la hoja (FORMS_GMAIL_CREDENTIALS)',
+    sheet_account_missing: 'La cuenta de Google de la hoja ya no está configurada',
+    sheet_scope_missing: 'La cuenta de Google no tiene permiso para abrir hojas (drive.file)',
+    sheet_access_denied: 'La cuenta de Google no tiene acceso a esta hoja',
+    sheet_not_found: 'No se encuentra la hoja de cálculo',
+    sheet_tab_missing: 'No existe la pestaña indicada en la hoja',
+    sheet_header_missing: 'Falta en la cabecera alguna columna del formulario o _submission_id',
+    sheet_header_duplicate: 'Hay columnas repetidas en la cabecera',
+    sheet_header_changed: 'La cabecera cambió mientras se escribía la fila',
+    sheet_row_conflict: 'La fila reservada tiene otros datos: revisa la hoja antes de reintentar',
+    sheet_destination_changed: 'La pestaña cambió después de empezar a escribir',
+    sheet_cell_too_large: 'Un valor supera el límite de 50.000 caracteres por celda',
+    sheet_files_pending: 'Espera a que los archivos se guarden en Drive',
+    sheet_files_missing: 'Los archivos no están en Drive: no hay enlaces para la hoja'
   },
   en: {
     review: 'In review: possible spam or unexpected data',
@@ -312,7 +336,21 @@ const REASONS = {
     resend_unavailable: 'An attempt is already open or the history changed. Refresh before resending.',
     resend_account_changed: 'The sending account changed. Refresh before resending.',
     smtp_send_ambiguous: 'Unclear server answer: check the mailbox before resending',
-    smtp_auth_failed: 'The SMTP server refused the username or password'
+    smtp_auth_failed: 'The SMTP server refused the username or password',
+    sheet_unconfigured: 'The Google account that writes the sheet is missing (FORMS_GMAIL_CREDENTIALS)',
+    sheet_account_missing: 'The Google account of the sheet is no longer configured',
+    sheet_scope_missing: 'The Google account cannot open spreadsheets (drive.file)',
+    sheet_access_denied: 'The Google account has no access to this sheet',
+    sheet_not_found: 'The spreadsheet was not found',
+    sheet_tab_missing: 'The tab does not exist in the sheet',
+    sheet_header_missing: 'The header lacks a form column or _submission_id',
+    sheet_header_duplicate: 'The header repeats a column',
+    sheet_header_changed: 'The header changed while the row was being written',
+    sheet_row_conflict: 'The reserved row holds other data: check the sheet before retrying',
+    sheet_destination_changed: 'The tab changed after writing started',
+    sheet_cell_too_large: 'A value exceeds the 50,000-character cell limit',
+    sheet_files_pending: 'Waiting for the files to be stored in Drive',
+    sheet_files_missing: 'The files are not in Drive: no links for the sheet'
   }
 }[lang]
 const SPAM = {
@@ -922,18 +960,20 @@ function tablePane () {
 function jobCard (job) {
   const actionable = job.state === 'held' || job.state === 'failed'
   const review = job.reason === 'review'
-  const releaseLabel = review ? T.approve : job.reason === 'brevo_rejected_400' ? T.retryCurrent : T.release
+  const sheet = job.channel === 'sheet'
+  const releaseLabel = review ? T.approve : job.reason === 'brevo_rejected_400' ? T.retryCurrent : sheet ? T.retrySheet : T.release
   const resend = state.detail.resend
   return h('div', { class: 'card' },
     h('div', { class: 'card-head' }, h('strong', {}, job.filesMode === 'resend' ? T.resent : T[job.channel]), stateChip(review ? 'review' : job.reason === 'discarded' ? 'discarded' : job.state, job.reason)),
     job.reason ? h('p', { class: 'muted' }, reasonText(job.reason)) : null,
     job.state === 'sent' && job.channel === 'owner' ? h('p', { class: 'muted small' }, T.providerAccepted) : null,
+    sheet && job.sheet?.tab ? h('p', { class: 'muted small' }, [T.sheetRow(job.sheet.tab, job.sheet.row), job.state === 'sent' ? T.sheetWritten : null].filter(Boolean).join(' · ')) : null,
     h('p', { class: 'muted small' },
       [job.recipients.length ? `${T.to}: ${job.recipients.join(', ')}` : null, job.account ? `${T.from}: ${job.account}` : null, `${job.attempts} ${T.attempts(job.attempts)}`, dateText(job.updatedAt)].filter(Boolean).join(' · ')),
     actionable && job.reason !== 'discarded'
       ? h('div', { class: 'actions' },
         h('button', { type: 'button', class: 'button primary', disabled: state.busy || state.summary.provider === 'hold', title: state.summary.provider === 'hold' ? T.holdBanner : undefined, onclick: () => releaseJob(job) }, releaseLabel),
-        h('button', { type: 'button', class: 'button', disabled: state.busy, onclick: () => confirm(T.discardConfirm) && act(`jobs/${job.id}/discard`) }, review ? T.spam : T.discard))
+        h('button', { type: 'button', class: 'button', disabled: state.busy, onclick: () => confirm(sheet ? T.discardSheetConfirm : T.discardConfirm) && act(`jobs/${job.id}/discard`) }, review ? T.spam : T.discard))
       : null,
     resend?.job === job.id ? h('div', { class: 'actions' },
       h('button', { type: 'button', class: 'button', disabled: state.busy, onclick: () => {

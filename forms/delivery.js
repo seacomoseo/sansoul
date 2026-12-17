@@ -45,7 +45,8 @@ export async function filesPlan ({ env, mailer, authority, files, manifest, spec
   const base = { root: env.FORMS_DRIVE_FOLDER || '', project: manifest.project || manifest.site, label: spec.id }
   const canAttach = authority.provider !== 'brevo' || brevoAcceptsFiles(files)
   const small = canAttach && bytes <= LIMITS.inlineBytes
-  if (small && !routes[DRIVE_KIND]) return { ...base, mode: 'inline' }
+  // A form with a sheet keeps every file in Drive: the row links them.
+  if (small && !routes[DRIVE_KIND] && !spec.sheet) return { ...base, mode: 'inline' }
   if (driveEnabled(env)) {
     // Hold: nothing is sent; keep the historical plan.
     if (authority.provider === 'hold') return { ...base, mode: small ? 'inline' : 'drive' }
@@ -69,6 +70,7 @@ export async function planJobs ({ env, mailer, parsed, manifest, content, extra,
   const held = parsed.status === 'review' ? 'review' : owner.provider === 'hold' ? 'delivery_disabled' : owner.provider === 'pending' ? UNCONFIGURED : null
   const ownerLead = extra?.owner ? { lead: extra.owner, leadHide: extra.hide || [] } : null
   const jobs = [{ channel: 'owner', state: held ? 'held' : 'pending', reason: held, authority: { ...content, ...owner, ...(storage ? { files: storage } : {}), ...ownerLead } }]
+  if (spec.sheet) jobs.push(await sheetJob({ env, mailer, spec, content, status: parsed.status }))
   if (!confirm) return jobs
   const visitor = await channelAuthority({ env, mailer, channel: 'confirmation', spec, routes })
   // A confirmation days later would confuse the visitor: none without an account.
@@ -78,12 +80,49 @@ export async function planJobs ({ env, mailer, parsed, manifest, content, extra,
   return jobs
 }
 
+// Export to a Google Sheets tab (form `sheet`): the spreadsheet, the tab and
+// the Google account that writes it are frozen with the submission, like the
+// mail authority. The account is a Gmail credential of the project
+// (FORMS_GMAIL_CREDENTIALS or a grant connected from the panel) whose grant
+// can open the file (drive.file through the Picker, or a wider scope).
+export const SHEET_UNCONFIGURED = 'sheet_unconfigured'
+
+export async function sheetAuthority ({ env, mailer, spec, content }) {
+  const sheet = {
+    id: spec.sheet.id,
+    tab: spec.sheet.tab,
+    tz: spec.sheet.tz || 'Europe/Madrid',
+    form: spec.id,
+    fields: spec.fields.map(field => field.name),
+    files: spec.fields.filter(field => field.type === 'file').map(field => field.name)
+  }
+  const ref = spec.sheet.account || spec.account || env.FORMS_GMAIL_DEFAULT || ''
+  const base = { site: content.site, to: content.to, sheet }
+  if (env.FORMS_PROVIDER === 'hold') return { ...base, provider: 'hold', ref }
+  const account = ref && await mailer.gmail.authority(env, { account: ref }).catch(() => null)
+  return account ? { ...base, ...account } : { ...base, provider: 'pending', ref }
+}
+
+// A released placeholder takes the account the reference names now.
+export async function resolveSheetRelease ({ env, mailer, stored }) {
+  if (!stored.ref) return null
+  const account = await mailer.gmail.authority(env, { account: stored.ref }).catch(() => null)
+  return account && { ...stored, ...account }
+}
+
+async function sheetJob ({ env, mailer, spec, content, status }) {
+  const authority = await sheetAuthority({ env, mailer, spec, content })
+  const held = status === 'review' ? 'review' : authority.provider === 'hold' ? 'delivery_disabled' : authority.provider === 'pending' ? SHEET_UNCONFIGURED : null
+  return { channel: 'sheet', state: held ? 'held' : 'pending', reason: held, authority }
+}
+
 // Resolve a released placeholder or a notice definitively rejected by Brevo.
 // Older holds had no saved choice, so consult the current form if it exists.
 export async function resolveRelease ({ env, mailer, channel, stored, submission, manifest, resend = false }) {
   const routes = await loadRoutes(env)
   const id = formLabel(submission)
-  const spec = { account: stored.choice ?? findSpec(manifest, submission.page, id)?.account ?? '', id: stored.files?.label || id }
+  const found = findSpec(manifest, submission.page, id)
+  const spec = { account: stored.choice ?? found?.account ?? '', id: stored.files?.label || id, ...(found?.sheet ? { sheet: found.sheet } : {}) }
   const authority = await channelAuthority({ env, mailer, channel, spec, routes })
   if (authority.provider === 'pending' || authority.provider === 'hold') return null
   const { provider, kind, choice, files, ref, account, fingerprint, senderName, fallbacks, failover, ...content } = stored

@@ -42,6 +42,12 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.49.0 — 2026-12-17 — Exportación opcional de formularios a Google Sheets
+
+- Nuevo `form.sheet: { id, tab, account, tz }` en formularios del Worker: además de guardarse en D1 y avisar, cada envío se añade como fila de una pestaña existente de Google Sheets. Columnas por nombre de cabecera (campos del formulario, `_submission_id` obligatoria y, si existen, `Timestamp`, `URL` y `CC`), solo las celdas gestionadas, fila reservada en D1 antes de escribir y reconciliación leyendo las mismas celdas. Es un trabajo más del envío (canal `sheet`) con reintentos y estado en el panel «Formularios». Detalle en `forms/README.md`.
+- La migración D1 `0012_forms_sheets.sql` reconstruye `forms_jobs` (admite el canal `sheet`, conserva filas, índices y disparadores) y crea `forms_sheet_rows`; el CI la aplica al desplegar.
+- Sin acciones en proyectos que no usen `sheet`. Para usarlo: añadir `sheet` al formulario y la cuenta que escribe a `FORMS_GMAIL_CREDENTIALS` (grant con `drive.file` y acceso a la hoja con el Picker del mismo cliente OAuth, con la API de Sheets activada en su proyecto de Google Cloud). Un formulario con `sheet` guarda siempre sus archivos en Drive para enlazarlos en la fila.
+
 ## 14.48.1 — 2026-12-16 — Obligatorios comprobados en el servidor, copias locales que caducan y SRI de Sveltia
 
 - El Worker comprueba los campos obligatorios: el manifiesto de cada formulario lleva las reglas `req`, `req_if` y `show_if` de sus campos (las mismas que aplica el navegador) y un envío al que le falta un obligatorio visible (un POST directo que se salta el navegador) queda en revisión con el motivo «faltan campos obligatorios»; no se rechaza ni se pierde. Un grupo `checks` obligatorio se cumple con cualquiera de sus casillas. Los envíos normales no cambian: el servidor nunca es más estricto que el navegador. Para eso, en el navegador un adjunto obligatorio de 0 bytes ya no cuenta (viajaba como «sin archivo») y un `req_if` con comillas en un `select`, mapa o grupo se lee entero (el atributo se cortaba en la primera comilla). Una copia local guardada antes de un despliegue que añada un obligatorio puede quedar en revisión al reintentarse.

@@ -70,7 +70,8 @@ export const credentials = {
 }
 
 // Isolated local D1 + KV backed by workerd (same SQLite engine as production D1).
-export async function createBindings () {
+// `until`: apply only the migrations before that file name (migration tests).
+export async function createBindings ({ until } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'sansoul-forms-'))
   writeFileSync(join(directory, 'wrangler.json'), JSON.stringify({
     name: 'forms-test',
@@ -79,9 +80,8 @@ export async function createBindings () {
     kv_namespaces: [{ binding: 'FORMS_FILES', id: '000000000000000000000000000000f2' }]
   }))
   const proxy = await getPlatformProxy({ configPath: join(directory, 'wrangler.json'), persist: { path: join(directory, 'state') } })
-  for (const file of readdirSync(join(FORMS_DIR, 'migrations')).filter(name => name.endsWith('.sql')).sort()) {
-    const sql = readFileSync(join(FORMS_DIR, 'migrations', file), 'utf8')
-    for (const statement of splitSql(sql)) await proxy.env.FORMS_DB.prepare(statement).run()
+  for (const file of readdirSync(join(FORMS_DIR, 'migrations')).filter(name => name.endsWith('.sql') && !(until && name >= until)).sort()) {
+    await applyMigration(proxy.env.FORMS_DB, file)
   }
   return {
     db: proxy.env.FORMS_DB,
@@ -91,6 +91,11 @@ export async function createBindings () {
       rmSync(directory, { recursive: true, force: true })
     }
   }
+}
+
+export async function applyMigration (db, file) {
+  const sql = readFileSync(join(FORMS_DIR, 'migrations', file), 'utf8')
+  for (const statement of splitSql(sql)) await db.prepare(statement).run()
 }
 
 // Fake Google endpoints (OAuth, Gmail, Drive): records every call; behavior
@@ -107,7 +112,12 @@ export function createFakeGoogle () {
     driveCalls: [],
     uploadMode: 'ok',
     checksumOverride: null,
-    nextId: 0
+    nextId: 0,
+    // Google Sheets: spreadsheet ID → { access: Set(accounts), tabs: [{ sheetId, title, rowCount, cells: Map('row:col' → value) }] }
+    sheets: new Map(),
+    sheetCalls: [],
+    // async (kind, detail) => Response | undefined; may throw to lose a request
+    sheetHook: null
   }
   const byToken = new Map()
   const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } })
@@ -159,8 +169,87 @@ export function createFakeGoogle () {
     }
     throw new Error(`unexpected drive call ${href}`)
   }
+  // Minimal Sheets v4: metadata, FORMULA reads (header, columns, single cells),
+  // appendDimension and updateCells. Ranges come back unquoted when Google
+  // would write them so, to exercise the A1 equivalence check.
+  function parseRange (range) {
+    const match = /^('(?:[^']|'')+'|[^!]+)!(.*)$/.exec(range)
+    const title = match[1].startsWith("'") ? match[1].slice(1, -1).replace(/''/g, "'") : match[1]
+    return { title, ref: match[2] }
+  }
+  const colIndex = letters => [...letters].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1
+  const shownTitle = title => /^[A-Za-z0-9_]+$/.test(title) ? title : `'${title.replace(/'/g, "''")}'`
+  const trim = values => {
+    let end = values.length
+    while (end && (values[end - 1] === undefined || values[end - 1] === '')) end--
+    return values.slice(0, end).map(value => value ?? '')
+  }
+  async function sheetsApi (href, init) {
+    const url = new URL(href)
+    const account = byToken.get(String(init.headers?.authorization).replace('Bearer ', ''))
+    const [, id, rest = ''] = url.pathname.match(/^\/v4\/spreadsheets\/([^/:]+)(.*)$/)
+    const kind = init.method === 'POST' ? 'write' : rest.startsWith('/values:batchGet') ? 'batchGet' : rest.startsWith('/values/') ? 'header' : 'meta'
+    state.sheetCalls.push(kind)
+    if (state.sheetHook) {
+      const answer = await state.sheetHook(kind, { url, init })
+      if (answer) return answer
+    }
+    if (!account) return json({ error: { code: 401 } }, 401)
+    const book = state.sheets.get(decodeURIComponent(id))
+    if (!book) return json({ error: { code: 404 } }, 404)
+    if (!book.access.has(account)) return json({ error: { code: 403 } }, 403)
+    const tabOf = title => book.tabs.find(tab => tab.title === title)
+    const cell = (tab, row, col) => tab.cells.get(`${row}:${col}`)
+    if (kind === 'meta') return json({ sheets: book.tabs.map(tab => ({ properties: { sheetId: tab.sheetId, title: tab.title, gridProperties: { rowCount: tab.rowCount, columnCount: 60 } } })) })
+    if (kind === 'header') {
+      const { title } = parseRange(decodeURIComponent(rest.slice('/values/'.length)))
+      const tab = tabOf(title)
+      const row = trim(Array.from({ length: 60 }, (_, col) => cell(tab, 1, col)))
+      return json({ range: `${shownTitle(title)}!A1:BH1`, majorDimension: 'ROWS', ...(row.length ? { values: [row] } : {}) })
+    }
+    if (kind === 'batchGet') {
+      const columns = url.searchParams.get('majorDimension') === 'COLUMNS'
+      return json({
+        valueRanges: url.searchParams.getAll('ranges').map(range => {
+          const { title, ref } = parseRange(range)
+          const tab = tabOf(title)
+          if (columns) {
+            const [, letters] = ref.match(/^([A-Z]+)2:([A-Z]+)$/)
+            const col = colIndex(letters)
+            const values = trim(Array.from({ length: tab.rowCount - 1 }, (_, i) => cell(tab, i + 2, col)))
+            return { range: `${shownTitle(title)}!${letters}2:${letters}${tab.rowCount}`, majorDimension: 'COLUMNS', ...(values.length ? { values: [values] } : {}) }
+          }
+          const [, letters, row] = ref.match(/^([A-Z]+)(\d+)$/)
+          const value = cell(tab, Number(row), colIndex(letters))
+          return { range: `${shownTitle(title)}!${letters}${row}`, majorDimension: 'ROWS', ...(value === undefined || value === '' ? {} : { values: [[value]] }) }
+        })
+      })
+    }
+    const body = JSON.parse(init.body)
+    for (const request of body.requests) {
+      const tab = book.tabs.find(item => item.sheetId === (request.appendDimension || request.updateCells.start).sheetId)
+      if (request.appendDimension) {
+        tab.rowCount += request.appendDimension.length
+        continue
+      }
+      const { rowIndex, columnIndex } = request.updateCells.start
+      if (rowIndex >= tab.rowCount) return json({ error: { code: 400, message: 'exceeds grid limits' } }, 400)
+      const data = request.updateCells.rows[0].values[0]
+      const value = data.userEnteredValue.numberValue ?? data.userEnteredValue.stringValue
+      tab.cells.set(`${rowIndex + 1}:${columnIndex}`, value)
+      if (data.userEnteredFormat) (tab.formats ||= new Map()).set(`${rowIndex + 1}:${columnIndex}`, data.userEnteredFormat)
+    }
+    // The write landed but its answer is lost.
+    if (state.loseWrite) {
+      state.loseWrite = false
+      throw new TypeError('fetch failed')
+    }
+    return json({ spreadsheetId: id, replies: [] })
+  }
+
   async function fetch (url, init = {}) {
     const href = String(url)
+    if (href.startsWith('https://sheets.googleapis.com/')) return sheetsApi(href, init)
     if (href === 'https://oauth2.googleapis.com/token') {
       state.tokenCalls++
       const body = new URLSearchParams(String(init.body))
@@ -190,6 +279,17 @@ export function createFakeGoogle () {
   }
   return { fetch, state }
 }
+
+// A tab of the fake Sheets API from rows (row 1 = header); '' leaves a cell empty.
+export function sheetTab ({ sheetId = 0, title, rows = [], rowCount = rows.length || 1 }) {
+  const cells = new Map()
+  rows.forEach((row, r) => row.forEach((value, c) => {
+    if (value !== undefined && value !== '') cells.set(`${r + 1}:${c}`, value)
+  }))
+  return { sheetId, title, rowCount, cells }
+}
+
+export const tabRow = (tab, row, width) => Array.from({ length: width }, (_, col) => tab.cells.get(`${row}:${col}`) ?? '')
 
 // Raw upload of one file, as form-send.js does before the submission.
 export async function uploadRequest (blob, { fileName = 'file', field, index, id, page = '/es/empleo/', form = 'form-cv', origin = ORIGIN, ip = '203.0.113.7', sha256 } = {}) {
