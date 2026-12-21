@@ -20,7 +20,15 @@
 {{- if $pendingCMS -}}
   {{- $rules = $rules | append $cmsWildcards -}}
 {{- end -}}
-{{- $rules = $rules | append "# ---" "/index.php/* /:splat 301" "/media/* /u/:splat 301" "/m/* /u/:splat 301" -}}
+{{- /* Cloudflare rejects two rules for the same path: a project rule wins. */ -}}
+{{- $froms := slice -}}
+{{- range hugo.Data.redirects -}}{{- $froms = $froms | append .from -}}{{- end -}}
+{{- $rules = $rules | append "# ---" -}}
+{{- range slice (slice "/index.php/*" "/:splat") (slice "/media/*" "/u/:splat") (slice "/m/*" "/u/:splat") -}}
+  {{- if not (in $froms (index . 0)) -}}
+    {{- $rules = $rules | append (printf "%s %s 301" (index . 0) (index . 1)) -}}
+  {{- end -}}
+{{- end -}}
 {{ delimit $rules "\n" }}
 
 {{- if .IsTranslated -}}

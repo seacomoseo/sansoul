@@ -51,3 +51,11 @@ test('default built-in redirect order stays the same without project rules', asy
   const lines = await render(t, [])
   assert.deepEqual(lines, ['/index.php / 301', '/admin/info /admin/ 301', ...cmsWildcards, ...fallbacks])
 })
+
+test('project rules replace built-in fallbacks for the same path', async t => {
+  const lines = await render(t, [{ from: '/media/*', to: '/files/:splat' }, { from: '/m/*', to: '/files/:splat' }])
+  assert.deepEqual(lines, [
+    '/index.php / 301', '/admin/info /admin/ 301', ...cmsWildcards,
+    '/media/* /files/:splat 301', '/m/* /files/:splat 301', '/index.php/* /:splat 301'
+  ])
+})

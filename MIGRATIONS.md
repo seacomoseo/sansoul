@@ -42,6 +42,11 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.50.2 — 2026-12-21 — Una regla del proyecto sustituye a la reserva del motor
+
+- **Corrección:** si `data/redirects.yml` define `/index.php/*`, `/media/*` o `/m/*`, el motor ya no añade su regla de reserva para esa ruta. Cloudflare rechaza el despliegue cuando dos reglas tienen la misma ruta («Duplicate rule for path», código 100324).
+- Sin acciones en el proyecto.
+
 ## 14.50.1 — 2026-12-21 — Las URL antiguas `/media/…` llevan a `/u/…`
 
 - **Corrección:** la regla de reserva `/media/* /m/:splat 301` apuntaba a `/m/`, que ningún proyecto sirve, así que toda URL antigua `/media/…` (anterior a la 6) acababa en 404. Ahora es `/media/* /u/:splat 301`, la ruta de `uploads/`, y `/m/* /u/:splat 301` recoge a quien tenga el 301 anterior en la caché del navegador.
