@@ -42,6 +42,11 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.50.1 — 2026-12-21 — Las URL antiguas `/media/…` llevan a `/u/…`
+
+- **Corrección:** la regla de reserva `/media/* /m/:splat 301` apuntaba a `/m/`, que ningún proyecto sirve, así que toda URL antigua `/media/…` (anterior a la 6) acababa en 404. Ahora es `/media/* /u/:splat 301`, la ruta de `uploads/`, y `/m/* /u/:splat 301` recoge a quien tenga el 301 anterior en la caché del navegador.
+- Sin acciones en el proyecto. Si los archivos antiguos tenían nombre plano (`carpeta-archivo.pdf`) y ahora viven en `uploads/carpeta/archivo.pdf`, la reserva no los encuentra: añade reglas exactas en `data/redirects.yml` para los que tengan tráfico o enlaces (p. ej. el dosier de De Tierra y Paja).
+
 ## 14.50.0 — 2026-12-17 — Archivos públicos en la exportación a Google Sheets
 
 - Nuevo `form.sheet.files: public`: los archivos del envío se comparten como «cualquiera con el enlace, lector» y la fila lleva `https://lh3.googleusercontent.com/d/<id>` (como el Apps Script antiguo), separados por `, `. Sin la opción, o con `private`, todo sigue privado como en 14.49.0.

@@ -20,7 +20,7 @@
 {{- if $pendingCMS -}}
   {{- $rules = $rules | append $cmsWildcards -}}
 {{- end -}}
-{{- $rules = $rules | append "# ---" "/index.php/* /:splat 301" "/media/* /m/:splat 301" -}}
+{{- $rules = $rules | append "# ---" "/index.php/* /:splat 301" "/media/* /u/:splat 301" "/m/* /u/:splat 301" -}}
 {{ delimit $rules "\n" }}
 
 {{- if .IsTranslated -}}

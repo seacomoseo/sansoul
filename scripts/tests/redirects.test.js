@@ -6,7 +6,7 @@ import path from 'node:path'
 import { spawnSync } from 'node:child_process'
 
 const cmsWildcards = ['/admin/info/* /admin/ 301', '/:lang/admin/info/* /admin/ 301']
-const fallbacks = ['/index.php/* /:splat 301', '/media/* /m/:splat 301']
+const fallbacks = ['/index.php/* /:splat 301', '/media/* /u/:splat 301', '/m/* /u/:splat 301']
 const templ = new URL('../../layouts/partials/files/redirects.html', import.meta.url)
 
 async function render (t, redirects) {
