@@ -7,3 +7,6 @@ minify:
   tdewolff:
     html:
       keepWhitespace: false
+    # Keep the ES2019 output of js.Build: the default rewrites `a && a.b` as `a?.b`.
+    js:
+      version: 2019

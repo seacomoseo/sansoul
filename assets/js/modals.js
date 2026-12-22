@@ -20,7 +20,12 @@ function openModal (target) {
   target.classList.remove('modal--hide')
   target.removeAttribute('hidden')
   // setTimeout(() => {
-  target.showModal()
+  // Without <dialog> support (Safari before 15.4) the modal opens as a plain element.
+  if (target.showModal) target.showModal()
+  else {
+    target.setAttribute('open', '')
+    Object.assign(target.style, { position: 'fixed', top: 0, left: 0, zIndex: 9999 })
+  }
   target.focus()
   // }, 10)
   document.documentElement.classList.add('modal__active')
@@ -47,7 +52,8 @@ export function closeModal (changeHash) {
     togglePlayer(modalOpen, false)
     modalOpen.classList.add('modal--hide')
     state.timer = setTimeout(() => {
-      modalOpen.close()
+      if (modalOpen.close) modalOpen.close()
+      else modalOpen.removeAttribute('open')
       modalOpen.classList.remove('modal--hide')
       modalOpen.setAttribute('hidden', 'until-found')
       state.timer = null

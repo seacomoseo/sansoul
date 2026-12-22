@@ -38,15 +38,13 @@ export function changeValues ({ form, now, prev }) {
   })
   // Files Previews
   if (prev) {
-    const previews = form.querySelectorAll('.form__preview:has(.form__preview-input)')
-    if (previews) {
-      previews.forEach(preview => {
-        const inputs = preview.querySelectorAll('.form__preview-input')
-        inputs.forEach((input, i) => {
-          newFileNames(form, input, i, inputs.length, now)
-        })
+    // No :has() here: it throws in browsers without it and the form is never sent.
+    form.querySelectorAll('.form__preview').forEach(preview => {
+      const inputs = preview.querySelectorAll('.form__preview-input')
+      inputs.forEach((input, i) => {
+        newFileNames(form, input, i, inputs.length, now)
       })
-    }
+    })
   }
   // BCC
   const cc = form.querySelector('input[name="CC"]')

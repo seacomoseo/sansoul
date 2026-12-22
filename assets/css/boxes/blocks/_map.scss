@@ -83,7 +83,8 @@
     position: absolute;
     top: 42%;
     left: 50%;
-    translate: -50% -50%;
+    // The inline icon offset of .md is more specific.
+    translate: -50% -50% !important;
   }
   .leaflet-overlay-pane svg {
     width: unset;

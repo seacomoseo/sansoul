@@ -42,6 +42,16 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.50.3 — 2026-12-22 — Formularios en navegadores antiguos y apóstrofos
+
+- **Corrección:** en navegadores sin `:has()` (Safari anterior a 15.4, Chrome anterior a 105, Firefox anterior a 121) el botón «Enviar» no hacía nada ni mostraba ningún error. El JavaScript de los formularios y el de la cabecera ya no usan `:has()` ni `:is()`.
+- **Corrección:** en navegadores sin `<dialog>` (Safari anterior a 15.4) los modales se abren como elemento normal; antes no se abrían y se perdía, por ejemplo, el mensaje de bienvenida tras enviar un formulario.
+- **Corrección:** los formularios del Worker aceptan comillas simples y apóstrofos. Solo los de Apps Script (`data-prov=gas`) los siguen rechazando.
+- **Corrección:** el icono de los marcadores queda centrado también en un mapa dentro de un bloque de texto (`.md`).
+- **Revisar:** un `assets/custom.js` que pinte iconos con el marcado antiguo `<i class="icon">nombre</i>` los muestra como texto. Usa `<i class="icon icon--mat" part="nombre"></i>` y declara los glifos en `data/resources.yml`.
+- El JavaScript público se compila y minifica a ES2019 (`js.Build`, `js.Batch` y `minify.tdewolff.js`), así que funciona en navegadores sin `?.` ni `??` (iOS anterior a 13.4, Chrome anterior a 80).
+- Sin acciones en el proyecto.
+
 ## 14.50.2 — 2026-12-21 — Una regla del proyecto sustituye a la reserva del motor
 
 - **Corrección:** si `data/redirects.yml` define `/index.php/*`, `/media/*` o `/m/*`, el motor ya no añade su regla de reserva para esa ruta. Cloudflare rechaza el despliegue cuando dos reglas tienen la misma ruta («Duplicate rule for path», código 100324).

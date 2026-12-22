@@ -177,7 +177,7 @@ export function togglePlayer (target, openModal) {
     }
   }
   // Play/Pause only one youtube/vimeo player
-  const iframePlayers = target.querySelectorAll('.modal.ph iframe:is([src^="https://www.youtube"], [src^="https://player.vimeo.com"])')
+  const iframePlayers = target.querySelectorAll('.modal.ph iframe[src^="https://www.youtube"], .modal.ph iframe[src^="https://player.vimeo.com"]')
   if (iframePlayers.length === 1) {
     const idVideo = videoId(iframePlayers[0].src)
     const id = playerId(target, idVideo)

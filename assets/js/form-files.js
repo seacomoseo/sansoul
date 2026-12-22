@@ -17,8 +17,8 @@ const isSafari =
 
 export function initFormFiles () {
   waitCSS(() => {
-    const forms = document.querySelectorAll('.form:has(input[type="file"])')
-    forms.forEach(form => {
+    // No :has() here: in browsers without it the whole form stops working.
+    document.querySelectorAll('.form').forEach(form => {
       form.querySelectorAll('input[type="file"]').forEach(input => {
         input.addEventListener('change', e => {
           const inputEl = e.target

@@ -53,11 +53,11 @@ export function formValid (form) {
     const labels = [...fieldset.querySelectorAll(':scope > label')]
       .map(label => label.textContent.trim().replace(/\s*\*$/, ''))
       .filter(Boolean)
-    if (labels.length > 1) {
+    if (labels.length > 1 && typeof Intl.ListFormat === 'function') {
       const locale = document.documentElement.lang || 'es'
       return new Intl.ListFormat(locale, { style: 'long', type: 'disjunction' }).format(labels)
     }
-    return labels[0] || fieldset.name
+    return labels.join(', ') || fieldset.name
   }
   const isInput = (input) => {
     if (input.disabled) return false
@@ -73,8 +73,8 @@ export function formValid (form) {
     }
   }
 
-  // Single Quotes
-  form.querySelectorAll(
+  // Single quotes: only Google Apps Script forms reject them.
+  if (form.dataset?.prov === 'gas') form.querySelectorAll(
     '[type="text"],' +
     '[type="email"],' +
     '[type="number"],' +
@@ -172,7 +172,7 @@ export function formValid (form) {
   form.querySelectorAll('.form__file [type="file"]').forEach(input => {
     // FileSize
     let tooBig
-    input.closest('.form__item').querySelectorAll('.form__preview :is(input, textarea)').forEach(inputPreview => {
+    input.closest('.form__item').querySelectorAll('.form__preview input, .form__preview textarea').forEach(inputPreview => {
       const size = inputPreview.dataset.size
       counterTotalSize += parseInt(size)
       if (size > fileMaxBytes) {

@@ -83,7 +83,7 @@ async function workerBody (formData, action, signal) {
       body.append(name, '')
       continue
     }
-    const digest = await crypto.subtle.digest('SHA-256', await value.arrayBuffer())
+    const digest = await crypto.subtle.digest('SHA-256', await new Response(value).arrayBuffer())
     const sha256 = [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('')
     const url = `${action.replace(/submit$/, 'upload')}?${new URLSearchParams({ ...query, field: name, index })}`
     const response = await fetch(url, {

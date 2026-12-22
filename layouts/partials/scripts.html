@@ -121,6 +121,7 @@ Side effects: Registers batch entries or publishes JavaScript; batch configurati
 
 {{ $opts := dict
   "minify"     hugo.IsProduction
+  "target"     "es2019"
   "targetPath" "js/scripts.js"
   "params"     (dict
     "cookiesLegal" (hugo.Data.config.cookies_legal | not | not)

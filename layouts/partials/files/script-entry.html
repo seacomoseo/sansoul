@@ -33,7 +33,7 @@ Side effects: Creates a virtual entry. Selective entries share global params; pa
   {{/* Selective modules do not consume icons. Excluding this page-local map lets the graph share chunks. */}}
 
   {{ range $name, $value := $opts.params }}{{ if ne $name "icons" }}{{ $params = merge $params (dict $name $value) }}{{ end }}{{ end }}
-  {{ $opts = dict "params" $params "format" "esm" "minify" true }}
+  {{ $opts = dict "params" $params "format" "esm" "minify" true "target" "es2019" }}
 {{ end }}
 {{ range slice
   (dict "path" "scroll-show" "enabled" (and .show (or $usage.full $usage.flags.show)) "function" "initScrollShow")
