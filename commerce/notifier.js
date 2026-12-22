@@ -603,6 +603,25 @@ async function enqueueCreditNoteEvent (db, orderId, eventType, creditNoteId) {
   `).bind(eventKey, orderId, eventType, JSON.stringify({ eventKey, orderId, eventType, creditNoteId }), now, now).run()
 }
 
+// Drive copy of an invoice other than the order's own (the replacement of a simplified one).
+export async function enqueueInvoiceArchive (db, orderId, invoiceId) {
+  const eventKey = `${orderId}:${INVOICE_ARCHIVE}:${invoiceId}`
+  const now = Math.floor(Date.now() / 1000)
+  await db.prepare(`
+    INSERT OR IGNORE INTO outbox (event_key, order_id, event_type, payload_json, status, attempts, next_attempt_at, created_at, updated_at)
+    VALUES (?, ?, ?, ?, 'pending', 0, 0, ?, ?)
+  `).bind(eventKey, orderId, INVOICE_ARCHIVE, JSON.stringify({ eventKey, orderId, eventType: INVOICE_ARCHIVE, invoiceId }), now, now).run()
+}
+
+function archivedInvoiceId (item) {
+  try {
+    const id = JSON.parse(item.payload_json || '{}').invoiceId
+    return Number.isSafeInteger(id) ? id : null
+  } catch {
+    return null
+  }
+}
+
 function creditNoteOf (db, item) {
   let id = null
   try {
@@ -630,7 +649,9 @@ export async function sendOrderNotice ({ env, db, item, site, catalog, fetch = (
     let row
     let pdf
     try {
+      const invoiceId = archivedInvoiceId(item)
       if (item.event_type === CREDIT_NOTE_ARCHIVE) row = await creditNoteOf(db, item)
+      else if (invoiceId) row = await db.prepare("SELECT id, kind, order_id, reference, series, number, issued_at, total_minor, data_json FROM invoices WHERE id = ? AND order_id = ? AND kind = 'invoice'").bind(invoiceId, item.order_id).first()
       else row = await getOrIssueInvoice(db, { order, details: order, config: catalog.invoice, issuedAt: await paymentTime(db, order) })
       if (!row) return
       pdf = renderInvoicePdf(row, catalog.invoice)

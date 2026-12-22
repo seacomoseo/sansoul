@@ -42,6 +42,12 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.51.0 — 2026-12-23 — Factura completa para quien da el NIF después
+
+- Nuevo `POST /api/commerce/admin/orders/<id>/replacement-invoice`: emite la factura completa que sustituye a una simplificada, con serie propia (`invoice.series.full_prefix`, por defecto `F` + `prefix`) y referencia a la original, que se conserva. Sin `issue: true` devuelve un borrador y no escribe nada. Detalle en README, «Avisos completos y factura PDF».
+- `invoice.pdf` de un pedido con factura completa de sustitución descarga esa; la simplificada, con `?document=original`.
+- Sin migración D1 y sin acciones en el proyecto. Las demás facturas no cambian.
+
 ## 14.50.4 — 2026-12-23 — Copia en GitLab de los repos de `seacomoseo`
 
 - **Corrección:** la copia de `github.com/seacomoseo/<repo>` va a `gitlab.com/seacomoseo/<repo>`; antes iba a `seacomoseo/seacomoseo-<repo>`. El resto no cambia: `<owner>` si el repo es `site`, `<owner>-<repo>` en otro caso.

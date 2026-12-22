@@ -9,9 +9,9 @@ const tokenEncoder = new TextEncoder()
 import { isCheckoutAuthorized, isSyntheticTestFixture } from './approval.js'
 import { replayUnmatchedWebhook } from './webhook.js'
 import { AUDIENCE_SYNC, AUDIENCE_UNSUBSCRIBE, enqueueUnsubscribe, syncAudienceEvent } from './audience-brevo.js'
-import { hasMailNotifier, loadOrder, orderCreditNote, sendOrderNotice } from './notifier.js'
+import { enqueueInvoiceArchive, hasMailNotifier, loadOrder, orderCreditNote, sendOrderNotice } from './notifier.js'
 import { handleQuotesAdmin } from './quotes.js'
-import { InvoiceError, countryName, getOrIssueInvoice, invoiceFilename, paymentTime, regionName, renderInvoicePdf } from './invoice.js'
+import { InvoiceError, countryName, draftReplacementInvoice, getOrIssueInvoice, invoiceFilename, issueReplacementInvoice, paymentTime, regionName, renderInvoicePdf, replacementOf } from './invoice.js'
 
 const ORDER_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
 
@@ -639,20 +639,79 @@ async function ackOutbox (request, db, now) {
 }
 
 // The invoice of a paid order as a PDF; issues it (next number of the series) if it
-// does not exist yet. Same idempotent path as the order notices.
-async function invoicePdf (db, catalog, orderId) {
+// does not exist yet. Same idempotent path as the order notices. When a full invoice
+// replaced it (14.51), that one is served unless `original` asks for the first.
+async function invoicePdf (db, catalog, orderId, original = false) {
   if (!catalog?.invoice) throw new CommerceError('invoice_not_configured', 404)
   const order = await loadOrder(db, orderId)
   if (!order) throw new CommerceError('not_found', 404)
   let row
   try {
-    row = await getOrIssueInvoice(db, { order, details: order, config: catalog.invoice, issuedAt: await paymentTime(db, order) })
+    row = (!original && await replacementOf(db, orderId)) || await getOrIssueInvoice(db, { order, details: order, config: catalog.invoice, issuedAt: await paymentTime(db, order) })
   } catch (error) {
     if (error instanceof InvoiceError) throw new CommerceError(error.code, 409)
     throw error
   }
   return new Response(renderInvoicePdf(row, catalog.invoice), {
     headers: { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${invoiceFilename(row)}"`, 'cache-control': 'no-store' }
+  })
+}
+
+const FISCAL_TEXT = /^[^\u0000-\u001f\u007f]{1,120}$/
+
+// Spanish NIF, NIE or CIF with its check character, or a foreign VAT number with its
+// country prefix. An issued invoice cannot be corrected, so typos stop here.
+function validTaxId (value) {
+  const id = value.replace(/^ES(?=[A-Z0-9]{9}$)/, '')
+  const person = id.match(/^([XYZKLM]?)(\d{7,8})([A-Z])$/)
+  if (person && person[1].length + person[2].length === 8) return 'TRWAGMYFPDXBNJZSQVHLCKE'[Number(`${{ Y: 1, Z: 2 }[person[1]] || ''}${person[2]}`) % 23] === person[3]
+  const entity = id.match(/^[A-HJNP-SUVW](\d{7})([0-9A-J])$/)
+  if (entity) {
+    const sum = [...entity[1]].reduce((total, digit, index) => total + (index % 2 ? Number(digit) : [0, 2, 4, 6, 8, 1, 3, 5, 7, 9][digit]), 0)
+    const control = (10 - sum % 10) % 10
+    return entity[2] === String(control) || entity[2] === 'JABCDEFGHI'[control]
+  }
+  return !value.startsWith('ES') && /^[A-Z]{2}(?=.*\d)[A-Z0-9]{5,13}$/.test(value)
+}
+
+// Buyer of a replacement invoice: the tax ID, and the name or address only when they
+// differ from the ones already printed on the simplified invoice.
+function readFiscalBuyer (value) {
+  const invalid = field => Object.assign(new CommerceError('invalid_customer', 400), { fields: [field] })
+  const line = (source, field) => {
+    const clean = typeof source === 'string' ? source.trim() : ''
+    if (!FISCAL_TEXT.test(clean)) throw invalid(field)
+    return clean
+  }
+  const taxId = typeof value.tax_id === 'string' ? value.tax_id.replace(/[\s.-]/g, '').toUpperCase() : ''
+  if (!validTaxId(taxId)) throw invalid('tax_id')
+  const customer = { taxId }
+  if (value.name !== undefined) customer.name = line(value.name, 'name')
+  if (value.address !== undefined) {
+    if (!Array.isArray(value.address) || value.address.length < 1 || value.address.length > 6) throw invalid('address')
+    customer.address = value.address.map(entry => line(entry, 'address'))
+  }
+  return customer
+}
+
+// Full invoice for a buyer who got a simplified one and gives their tax ID later
+// (14.51). Without `issue: true` it answers an unnumbered draft and writes nothing.
+async function replacementInvoice (request, db, catalog, orderId, now) {
+  if (!catalog?.invoice) throw new CommerceError('invoice_not_configured', 404)
+  const { value } = await readJsonBody(request, 4096)
+  if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).some(key => !['tax_id', 'name', 'address', 'issue'].includes(key)) || (value.issue !== undefined && typeof value.issue !== 'boolean')) throw new CommerceError('invalid_body', 400)
+  const options = { orderId, customer: readFiscalBuyer(value), config: catalog.invoice, issuedAt: now }
+  if (!await loadOrder(db, orderId)) throw new CommerceError('not_found', 404)
+  let row
+  try {
+    row = value.issue ? await issueReplacementInvoice(db, options) : await draftReplacementInvoice(db, options)
+  } catch (error) {
+    if (error instanceof InvoiceError) throw new CommerceError(error.code, 409)
+    throw error
+  }
+  if (value.issue && catalog.invoice.driveArchive) await enqueueInvoiceArchive(db, orderId, row.id)
+  return new Response(renderInvoicePdf(row, catalog.invoice), {
+    headers: { 'content-type': 'application/pdf', 'content-disposition': `attachment; filename="${value.issue ? invoiceFilename(row) : 'borrador.pdf'}"`, 'cache-control': 'no-store' }
   })
 }
 
@@ -739,7 +798,9 @@ export async function handleAdmin (request, env, catalog) {
     if (path === '/api/commerce/admin/outbox/ack' && request.method === 'POST') return await ackOutbox(request, db, now)
 
     const invoice = path.match(/^\/api\/commerce\/admin\/orders\/([0-9a-f-]+)\/invoice\.pdf$/i)
-    if (invoice && request.method === 'GET' && ORDER_ID.test(invoice[1])) return await invoicePdf(db, catalog, invoice[1])
+    if (invoice && request.method === 'GET' && ORDER_ID.test(invoice[1])) return await invoicePdf(db, catalog, invoice[1], url.searchParams.get('document') === 'original')
+    const replacement = path.match(/^\/api\/commerce\/admin\/orders\/([0-9a-f-]+)\/replacement-invoice$/i)
+    if (replacement && request.method === 'POST' && ORDER_ID.test(replacement[1])) return await replacementInvoice(request, db, catalog, replacement[1], now)
     const creditNote = path.match(/^\/api\/commerce\/admin\/orders\/([0-9a-f-]+)\/credit-note\.pdf$/i)
     if (creditNote && request.method === 'GET' && ORDER_ID.test(creditNote[1])) return await creditNotePdf(db, catalog, creditNote[1])
 

@@ -39,11 +39,14 @@ export function compileInvoice (source) {
   only(seller, ['name', 'tax_id', 'address', 'email', 'phone'], error)
   if (!Array.isArray(seller.address) || seller.address.length < 1 || seller.address.length > 4) throw new Error(error)
   const series = source.series ?? {}
-  only(series, ['prefix', 'year', 'digits', 'start', 'credit_prefix'], error)
+  only(series, ['prefix', 'year', 'digits', 'start', 'credit_prefix', 'full_prefix'], error)
   const prefix = series.prefix === undefined ? 'F' : series.prefix
   if (typeof prefix !== 'string' || !/^[A-Za-z0-9]{1,12}$/.test(prefix)) throw new Error(error)
   const creditPrefix = series.credit_prefix === undefined ? `R${prefix}` : series.credit_prefix
   if (typeof creditPrefix !== 'string' || !/^[A-Za-z0-9]{1,12}$/.test(creditPrefix) || creditPrefix === prefix) throw new Error(error)
+  // Series of the full invoices that replace a simplified one (default F + prefix).
+  const fullPrefix = series.full_prefix
+  if (fullPrefix !== undefined && (typeof fullPrefix !== 'string' || !/^[A-Za-z0-9]{1,12}$/.test(fullPrefix) || fullPrefix === prefix || fullPrefix === creditPrefix)) throw new Error(error)
   const digits = series.digits === undefined ? 4 : series.digits
   const start = series.start === undefined ? 1 : series.start
   if (!Number.isSafeInteger(digits) || digits < 1 || digits > 8 || !Number.isSafeInteger(start) || start < 1 || start > 999999999) throw new Error(error)
@@ -59,7 +62,7 @@ export function compileInvoice (source) {
       ...(seller.email === undefined ? {} : { email: text(seller.email, 120, error) }),
       ...(seller.phone === undefined ? {} : { phone: text(seller.phone, 40, error) })
     },
-    series: { prefix, creditPrefix, year: bool(series.year, true, error), digits, start },
+    series: { prefix, creditPrefix, ...(fullPrefix === undefined ? {} : { fullPrefix }), year: bool(series.year, true, error), digits, start },
     itemLabel: source.item_label === undefined ? '{name}' : text(source.item_label, 120, error)
   }
   // A buyer without tax ID gets «FACTURA SIMPLIFICADA»; on by default only for Spanish invoices.

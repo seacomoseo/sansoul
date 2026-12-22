@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { buildCatalog } from '../../scripts/build-catalog.js'
 import { compileInvoice, compileNotices } from '../../notices-config.js'
-import { buildCreditNoteData, buildInvoiceData, buildPartialCreditNoteData, formatMoney, getOrIssueInvoice, InvoiceError, invoiceNumber, issueInvoice, issueRefundCreditNote, localDate, regionName, renderInvoicePdf } from '../../invoice.js'
+import { buildCreditNoteData, buildInvoiceData, buildPartialCreditNoteData, buildReplacementData, formatMoney, getOrIssueInvoice, InvoiceError, invoiceNumber, issueInvoice, issueRefundCreditNote, issueReplacementInvoice, localDate, regionName, renderInvoicePdf } from '../../invoice.js'
 import { createPdf, textWidth, toWinAnsi, wrapText } from '../../pdf.js'
 import { calculateOrderTotals } from '../../totals.js'
 import { dispatchScheduledNotices, handleAdmin } from '../../admin.js'
@@ -621,5 +621,141 @@ test('admin: credit note PDF issues the one a pre-14.29 refund lacks, once, and 
     assert.match(response.headers.get('content-disposition'), /RWEB-2026-0001\.pdf/)
     assert.equal((await call(url)).status, 200)
     assert.deepEqual(sqlite.prepare('SELECT kind, total_minor FROM invoices ORDER BY id').all().map(row => [row.kind, row.total_minor]), [['invoice', 2100], ['credit_note', -2100]])
+  } finally { sqlite.close() }
+})
+
+// 14.51: full invoice for a buyer who gives their tax ID after a simplified one.
+const SIMPLIFIED = { ...INVOICE, simplified: true, series: { ...INVOICE.series } }
+const latin = bytes => new TextDecoder('latin1').decode(bytes)
+
+function replacementCall (env, catalog) {
+  return (body, id = ORDER) => handleAdmin(new Request(`https://shop.example.invalid/api/commerce/admin/orders/${id}/replacement-invoice`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${'x'.repeat(40)}`, 'content-type': 'application/json' },
+    body: JSON.stringify(body)
+  }), env, catalog)
+}
+
+test('replacement invoice: the draft writes nothing; issuing keeps the simplified one and takes its own series', async () => {
+  const { sqlite, db, env, catalog, order } = fixture({ invoice: { ...SIMPLIFIED, driveArchive: true }, snapshot: snapshotFor(2) })
+  try {
+    const call = replacementCall(env, catalog)
+    const early = await call({ tax_id: 'B12345674' })
+    assert.equal(early.status, 409)
+    assert.equal((await early.json()).error, 'invoice_not_issued')
+    const row = await order(ORDER)
+    const source = await getOrIssueInvoice(db, { order: row, details: row, config: catalog.invoice, issuedAt: PAID_AT })
+    const before = JSON.stringify(sqlite.prepare('SELECT * FROM invoices').all())
+    const outbox = sqlite.prepare('SELECT COUNT(*) AS n FROM outbox').get().n
+
+    const draft = await call({ tax_id: 'b-1234567 4' })
+    assert.equal(draft.status, 200)
+    assert.match(draft.headers.get('content-disposition'), /borrador\.pdf/)
+    const text = latin(await draft.arrayBuffer())
+    assert.match(text, /BORRADOR/)
+    assert.match(text, /sin asignar \\\(serie FWEB-\d{4}\\\)/)
+    assert.match(text, /NIF: B12345674/)
+    assert.equal(JSON.stringify(sqlite.prepare('SELECT * FROM invoices').all()), before)
+    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM outbox').get().n, outbox)
+
+    const issued = await call({ tax_id: 'B12345674', name: 'Centro Ficticio', address: ['Calle Fiscal 2', '28001 Ciudad'], issue: true })
+    assert.equal(issued.status, 200)
+    assert.match(issued.headers.get('content-disposition'), /FWEB-\d{4}-0001\.pdf/)
+    const pdf = latin(await issued.arrayBuffer())
+    assert.doesNotMatch(pdf, /BORRADOR|SIMPLIFICADA/)
+    assert.match(pdf, /Sustituye a la factura simplificada WEB-2026-0001 \\\(12\/11\/2026\\\)/)
+    assert.match(pdf, /Fecha de la operaci\\363n: 12\/11\/2026/)
+    // 2 x 15,00 with 21 % VAT: 24,79 net, 12,395 per unit.
+    assert.match(pdf, /12,395[^0-9]/)
+    assert.match(pdf, /Precios sin IVA/)
+
+    const rows = sqlite.prepare('SELECT * FROM invoices ORDER BY id').all()
+    assert.equal(rows.length, 2)
+    assert.equal(JSON.stringify(rows.slice(0, 1)), before)
+    const data = JSON.parse(rows[1].data_json)
+    assert.deepEqual(data.customer, { name: 'Centro Ficticio', address: ['Calle Fiscal 2', '28001 Ciudad'], taxId: 'B12345674' })
+    assert.equal(Object.hasOwn(data, 'simplified'), false)
+    assert.equal(rows[1].total_minor, source.total_minor)
+    assert.deepEqual(data.taxes, JSON.parse(source.data_json).taxes)
+    assert.equal(data.lines[0].netMinor + data.shipping.netMinor, data.taxes[0].baseMinor)
+    const events = sqlite.prepare("SELECT event_type, payload_json FROM outbox WHERE event_type = 'invoice.archive'").all()
+    assert.deepEqual(events.map(event => JSON.parse(event.payload_json).invoiceId), [rows[1].id])
+
+    // Same request: same row. Other details: refused. The shop series is not touched.
+    assert.equal((await call({ tax_id: 'B12345674', name: 'Centro Ficticio', address: ['Calle Fiscal 2', '28001 Ciudad'], issue: true })).status, 200)
+    const other = await call({ tax_id: 'B99999997', issue: true })
+    assert.equal(other.status, 409)
+    assert.equal((await other.json()).error, 'replacement_exists')
+    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM invoices').get().n, 2)
+    // A later refund does not hide what was issued.
+    sqlite.prepare('UPDATE orders SET refund_amount_minor = 500 WHERE id = ?').run(ORDER)
+    assert.equal((await call({ tax_id: 'B12345674', name: 'Centro Ficticio', address: ['Calle Fiscal 2', '28001 Ciudad'], issue: true })).status, 200)
+    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM invoices').get().n, 2)
+    assert.throws(() => sqlite.prepare("DELETE FROM invoices WHERE reference = 'order'").run(), /invoice_immutable/)
+
+    // The panel downloads the valid one; the first stays available.
+    const download = path => handleAdmin(new Request(`https://shop.example.invalid/api/commerce/admin/orders/${ORDER}/invoice.pdf${path}`, { headers: { authorization: `Bearer ${'x'.repeat(40)}` } }), env, catalog)
+    assert.match((await download('')).headers.get('content-disposition'), /"FWEB-/)
+    assert.match((await download('?document=original')).headers.get('content-disposition'), /"WEB-2026-0001/)
+  } finally { sqlite.close() }
+})
+
+test('replacement invoice: only for simplified, unrefunded orders with valid buyer data', async () => {
+  const { sqlite, db, env, catalog, addOrder, order } = fixture({ invoice: SIMPLIFIED })
+  try {
+    const call = replacementCall(env, catalog)
+    const row = await order(ORDER)
+    const issue = (id, details) => getOrIssueInvoice(db, { order: { ...row, id }, details, config: catalog.invoice, issuedAt: PAID_AT })
+    await issue(ORDER, row)
+    for (const body of [{}, { tax_id: 'ABC' }, { tax_id: 'SINNUMEROS' }, { tax_id: '12345' }, { tax_id: 'B12345675' }, { tax_id: '00000000A' }, { tax_id: 'ESB12345675' }, { tax_id: 'B12345674', name: ' ' }, { tax_id: 'B12345674', address: [] }, { tax_id: 'B12345674', address: ['a\nb'] }, { tax_id: 'B12345674', issue: 'yes' }, { tax_id: 'B12345674', number: 9 }]) assert.equal((await call(body)).status, 400, JSON.stringify(body))
+    assert.equal((await call({ tax_id: 'B12345674' }, '99999999-9999-4999-8999-999999999999')).status, 404)
+    assert.equal((await replacementCall(env, { ...catalog, invoice: undefined })({ tax_id: 'B12345674' })).status, 404)
+
+    for (const taxId of ['00000000T', 'X0000000T', 'Y0000000Z', 'K0000001R', 'Q2826000H', 'ESB12345674', 'PT123456789']) assert.equal((await call({ tax_id: taxId })).status, 200, taxId)
+    assert.equal((await (await call({ tax_id: 'B12345674', name: 'compras@example.invalid' })).json()).error, 'replacement_customer_incomplete')
+
+    const company = '33333333-3333-4333-8333-333333333333'
+    addOrder(company, 'b')
+    await issue(company, { ...row, buyer_tax_id: 'B12345674' })
+    assert.equal((await (await call({ tax_id: 'B12345674', issue: true }, company)).json()).error, 'replacement_not_simplified')
+
+    sqlite.prepare('UPDATE orders SET refund_amount_minor = 500 WHERE id = ?').run(ORDER)
+    assert.equal((await (await call({ tax_id: 'B12345674', issue: true })).json()).error, 'replacement_after_refund')
+    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM invoices').get().n, 2)
+  } finally { sqlite.close() }
+})
+
+test('replacement invoice: series key is optional, validated and absent from the catalog when unused', () => {
+  const seller = { name: 'Titular', tax_id: '00000000T', address: ['Calle 1'] }
+  const series = value => compileInvoice({ enabled: true, seller, series: { prefix: 'WEB', ...value } }).series
+  assert.equal(Object.hasOwn(series({}), 'fullPrefix'), false)
+  assert.equal(series({ full_prefix: 'WEBC' }).fullPrefix, 'WEBC')
+  for (const wrong of ['WEB', 'RWEB', 'con espacio', '']) assert.throws(() => series({ full_prefix: wrong }), /invalid_invoice/)
+})
+
+test('replacement invoice: a refund that lands while issuing wins; long buyer names wrap; unit prices give the line back', async () => {
+  const { sqlite, db, order } = fixture({ invoice: SIMPLIFIED })
+  try {
+    const row = await order(ORDER)
+    await getOrIssueInvoice(db, { order: row, details: row, config: SIMPLIFIED, issuedAt: PAID_AT })
+    const racing = {
+      prepare (sql) {
+        if (/INSERT OR IGNORE INTO invoices/.test(sql)) sqlite.prepare('UPDATE orders SET refund_amount_minor = 100 WHERE id = ?').run(ORDER)
+        return db.prepare(sql)
+      }
+    }
+    await assert.rejects(issueReplacementInvoice(racing, { orderId: ORDER, customer: { taxId: 'B12345674' }, config: SIMPLIFIED, issuedAt: PAID_AT }), { code: 'replacement_after_refund' })
+    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM invoices').get().n, 1)
+
+    const source = sqlite.prepare('SELECT * FROM invoices').get()
+    const data = JSON.parse(source.data_json)
+    data.lines[0] = { ...data.lines[0], quantity: 999, netMinor: 8256 }
+    const name = Array(18).fill('ORGANO').join(' ')
+    const replaced = buildReplacementData({ ...source, data_json: JSON.stringify(data) }, { customer: { taxId: 'B12345674', name }, config: SIMPLIFIED, issuedAt: PAID_AT })
+    assert.equal(Object.hasOwn(replaced, 'operationDate'), false)
+    const pdf = latin(renderInvoicePdf({ ...source, series: 'FWEB-2026', data_json: JSON.stringify(replaced) }))
+    assert.doesNotMatch(pdf, new RegExp(name))
+    const unit = Number(pdf.match(/\((0,\d+)[^)]*\) Tj/)[1].replace(',', '.'))
+    assert.equal(Math.round(unit * 999 * 100), 8256)
   } finally { sqlite.close() }
 })

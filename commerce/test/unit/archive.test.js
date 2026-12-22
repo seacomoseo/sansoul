@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { DatabaseSync } from 'node:sqlite'
 import { readdirSync, readFileSync } from 'node:fs'
+import { issueReplacementInvoice } from '../../invoice.js'
 import { compileInvoice } from '../../notices-config.js'
 import { sendOrderNotice } from '../../notifier.js'
 import { MIGRATIONS } from '../migrations.js'
@@ -113,6 +114,18 @@ test('invoice.archive files the PDF once under «Facturas web <site>» › year 
   const off = drive()
   await sendOrderNotice({ env, db: env.COMMERCE_DB, item, site: 'Tienda', catalog: { invoice: compileInvoice({ ...config, drive_archive: false }) }, fetch: off.fetch })
   assert.deepEqual(off.calls, [])
+})
+
+test('invoice.archive with an invoice id files that replacement and keeps the copy of the simplified one', async () => {
+  const { sqlite, env, id } = fixture()
+  const catalog = { invoice: compileInvoice(config), notices: null }
+  const google = drive()
+  const run = payload => sendOrderNotice({ env, db: env.COMMERCE_DB, item: { order_id: id, event_type: 'invoice.archive', event_key: `${id}:invoice.archive`, payload_json: JSON.stringify(payload) }, site: 'Tienda', catalog, fetch: google.fetch })
+  await run({})
+  const row = await issueReplacementInvoice(env.COMMERCE_DB, { orderId: id, customer: { taxId: 'B12345674' }, config: catalog.invoice, issuedAt: Math.floor(Date.now() / 1000) })
+  await run({ invoiceId: row.id })
+  assert.match(google.seen.body, /"name":"F[A-Z]+-\d{4}-0001\.pdf"/)
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM invoice_archive').get().n, 2)
 })
 
 test('paying an order queues the archive event only when drive_archive is on', async () => {

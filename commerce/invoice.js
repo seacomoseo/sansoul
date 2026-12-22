@@ -34,6 +34,11 @@ const LABELS = Object.freeze({
     inclusive: 'Precios con IVA incluido.',
     exclusive: 'Precios sin IVA.',
     rectifies: 'Rectifica la factura',
+    replaces: 'Sustituye a la factura simplificada',
+    operationDate: 'Fecha de la operación',
+    draft: 'BORRADOR',
+    draftNumber: 'sin asignar (serie {series})',
+    draftNote: 'Borrador sin validez fiscal: el número y la fecha se asignan al emitir la factura.',
     partialRefund: 'Devolución parcial del pedido',
     shipping: 'Envío',
     discount: 'Descuento',
@@ -61,6 +66,11 @@ const LABELS = Object.freeze({
     inclusive: 'Prices include VAT.',
     exclusive: 'Prices exclude VAT.',
     rectifies: 'Corrects invoice',
+    replaces: 'Replaces simplified invoice',
+    operationDate: 'Date of supply',
+    draft: 'DRAFT',
+    draftNumber: 'not assigned (series {series})',
+    draftNote: 'Draft without fiscal validity: number and date are assigned when the invoice is issued.',
     partialRefund: 'Partial refund of the order',
     shipping: 'Shipping',
     discount: 'Discount',
@@ -292,6 +302,29 @@ export function buildCreditNoteData (invoiceRow, config, issuedAt) {
   }
 }
 
+// Full invoice that replaces a simplified one when the buyer gives their tax ID later
+// (14.51). It is not a credit note nor a correction (art. 15.6 RD 1619/2012): amounts
+// stay as issued, the simplified invoice stays valid and on file, and this one points
+// to it. Full invoices need unit prices without tax and, when the dates differ, the
+// date of the operation (art. 6.1.f and 6.1.i).
+export function buildReplacementData (invoiceRow, { customer, config, issuedAt }) {
+  const { simplified, ...data } = JSON.parse(invoiceRow.data_json)
+  if (invoiceRow.kind !== 'invoice' || !simplified || data.customer?.taxId) throw new InvoiceError('replacement_not_simplified')
+  if (!(customer.name || data.customer.name) || (customer.name || data.customer.name).includes('@') || !(customer.address || data.customer.address).length) throw new InvoiceError('replacement_customer_incomplete')
+  const date = localDate(issuedAt, config.timezone)
+  const taxed = data.taxes.some(group => group.mode !== 'exempt')
+  return {
+    ...data,
+    numberDigits: config.series.digits,
+    date,
+    ...(data.date === date ? {} : { operationDate: data.date }),
+    customer: { name: customer.name || data.customer.name, address: customer.address || data.customer.address, taxId: customer.taxId },
+    netPrices: true,
+    pricesIncludeTax: taxed ? false : data.pricesIncludeTax,
+    replaces: { number: invoiceNumber(invoiceRow, data), date: data.date }
+  }
+}
+
 const taxKey = group => `${group.mode}:${group.rateBps}`
 
 // Credit note for part of an issued invoice (`amountMinor` of what is still not
@@ -394,8 +427,15 @@ export async function issueRefundCreditNote (db, { invoice, config, issuedAt, re
   return row
 }
 
-function seriesKey (config, date, kind) {
-  const prefix = kind === 'credit_note' ? config.series.creditPrefix : config.series.prefix
+// Simplified and full invoices of the same year need separate series (art. 7.1.a), so
+// replacements never take a number of the shop series.
+function fullPrefix ({ prefix, creditPrefix, fullPrefix: own = `F${prefix}` }) {
+  if (own === prefix || own === creditPrefix) throw new InvoiceError('replacement_series_conflict')
+  return own
+}
+
+function seriesKey (config, date, kind, replacement = false) {
+  const prefix = replacement ? fullPrefix(config.series) : kind === 'credit_note' ? config.series.creditPrefix : config.series.prefix
   return config.series.year ? `${prefix}-${date.slice(0, 4)}` : prefix
 }
 
@@ -422,6 +462,50 @@ export async function getOrIssueInvoice (db, { order, details, config, issuedAt 
   return issueInvoice(db, { orderId: order.id, data, config, issuedAt })
 }
 
+export function replacementOf (db, orderId) {
+  return db.prepare(`SELECT ${ROW_COLUMNS} FROM invoices WHERE order_id = ? AND kind = 'invoice' AND reference = 'replacement'`).bind(orderId).first()
+}
+
+// The simplified invoice of an order and the data of its replacement, without writing.
+async function prepareReplacement (db, { orderId, customer, config, issuedAt }) {
+  const source = await db.prepare(`SELECT ${ROW_COLUMNS} FROM invoices WHERE order_id = ? AND kind = 'invoice' AND reference = 'order'`).bind(orderId).first()
+  if (!source) throw new InvoiceError('invoice_not_issued')
+  const data = buildReplacementData(source, { customer, config, issuedAt })
+  return data
+}
+
+// A refunded order is refused: its credit note would need its own replacement too.
+const REFUNDED = "SELECT 1 AS found FROM orders WHERE id = ? AND (refund_amount_minor > 0 OR EXISTS (SELECT 1 FROM invoices WHERE order_id = orders.id AND kind = 'credit_note'))"
+
+// Unnumbered row for a draft PDF: nothing is stored and no number is taken.
+export async function draftReplacementInvoice (db, options) {
+  const data = await prepareReplacement(db, options)
+  if (await replacementOf(db, options.orderId)) throw new InvoiceError('replacement_exists')
+  if (await db.prepare(REFUNDED).bind(options.orderId).first()) throw new InvoiceError('replacement_after_refund')
+  return { kind: 'invoice', series: seriesKey(options.config, data.date, 'invoice', true), number: null, issued_at: options.issuedAt, data_json: JSON.stringify(data) }
+}
+
+// One replacement per order: repeating the same request returns the stored row; other
+// buyer details are refused, because an issued invoice cannot change.
+export async function issueReplacementInvoice (db, options) {
+  const { orderId, config, issuedAt } = options
+  const data = await prepareReplacement(db, options)
+  let row = await replacementOf(db, orderId)
+  if (!row) {
+    // The refund check runs inside the INSERT, so a refund arriving meanwhile wins.
+    const series = seriesKey(config, data.date, 'invoice', true)
+    await db.prepare(`
+      INSERT OR IGNORE INTO invoices (kind, order_id, reference, series, number, issued_at, total_minor, data_json)
+      SELECT 'invoice', ?, 'replacement', ?, COALESCE((SELECT MAX(number) FROM invoices WHERE series = ?), ? - 1) + 1, ?, ?, ?
+      WHERE NOT EXISTS (${REFUNDED})
+    `).bind(orderId, series, series, config.series.start, issuedAt, data.totalMinor, JSON.stringify(data), orderId).run()
+    row = await replacementOf(db, orderId)
+    if (!row) throw await db.prepare(REFUNDED).bind(orderId).first() ? new InvoiceError('replacement_after_refund') : new Error('invoice_issue_failed')
+  }
+  if (JSON.stringify(JSON.parse(row.data_json).customer) !== JSON.stringify(data.customer)) throw new InvoiceError('replacement_exists')
+  return row
+}
+
 // When the order was paid: the creation time of its payment.paid outbox event,
 // falling back to the last order update.
 export async function paymentTime (db, order) {
@@ -442,16 +526,19 @@ const BOTTOM = 780
 export function renderInvoicePdf (row, branding = null) {
   const data = JSON.parse(row.data_json)
   const labels = labelsFor(data.language)
-  const number = invoiceNumber(row, data)
+  const draft = row.number === null
+  const number = draft ? labels.draftNumber.replace('{series}', row.series) : invoiceNumber(row, data)
   const credit = row.kind === 'credit_note'
   return renderDocumentPdf({
     data,
     title: titleOf(labels, data, credit),
     number,
-    headerLines: [`${labels.number} ${number}`, `${labels.date}: ${displayDate(data.date)}`, data.rectifies && `${labels.rectifies} ${data.rectifies.number} (${displayDate(data.rectifies.date)})`],
+    headerLines: [`${labels.number} ${number}`, `${labels.date}: ${displayDate(data.date)}`, data.operationDate && `${labels.operationDate}: ${displayDate(data.operationDate)}`, data.replaces && `${labels.replaces} ${data.replaces.number} (${displayDate(data.replaces.date)})`, data.rectifies && `${labels.rectifies} ${data.rectifies.number} (${displayDate(data.rectifies.date)})`],
     created: new Date(row.issued_at * 1000),
     branding,
+    watermark: draft ? labels.draft : null,
     notes: [
+      draft && labels.draftNote,
       data.paymentText && `${labels.payment}: ${data.paymentText}`,
       data.pricesIncludeTax === true ? labels.inclusive : data.pricesIncludeTax === false ? labels.exclusive : null,
       data.exemptNote,
@@ -473,10 +560,17 @@ function qrPath (rows) {
   return `0 0 0 rg ${rects.join(' ')} f`
 }
 
+// Unit price without tax, with the decimals it takes to give the net line back.
+function netUnitPrice ({ netMinor, quantity }, { currency, minorUnit, language }) {
+  let extra = 0
+  while (extra < 6 && Math.round(Math.round(netMinor * 10 ** extra / quantity) * quantity / 10 ** extra) !== netMinor) extra++
+  return formatMoney(Math.round(netMinor * 10 ** extra / quantity), currency, minorUnit + extra, language)
+}
+
 // Shared layout of invoices and proformas (14.11): seller and title header,
 // customer block, lines (+ discount + shipping), tax breakdown, total and notes.
 // With branding (14.21): the logo above the seller and the QR left of the totals.
-export function renderDocumentPdf ({ data, title, number, headerLines, created, notes, branding = null }) {
+export function renderDocumentPdf ({ data, title, number, headerLines, created, notes, branding = null, watermark = null }) {
   const labels = labelsFor(data.language)
   const money = minor => formatMoney(minor, data.currency, data.minorUnit, data.language)
   const pdf = createPdf({
@@ -484,7 +578,12 @@ export function renderDocumentPdf ({ data, title, number, headerLines, created, 
     author: data.seller.name,
     created
   })
-  let page = pdf.addPage()
+  const addPage = () => {
+    const added = pdf.addPage()
+    if (watermark) added.text(watermark, (MARGIN + RIGHT) / 2, 560, { size: 84, bold: true, align: 'center', gray: 0.85 })
+    return added
+  }
+  let page = addPage()
 
   // Header: logo and seller on the left, document title and number on the right.
   let y = 62
@@ -514,8 +613,10 @@ export function renderDocumentPdf ({ data, title, number, headerLines, created, 
   page.text(labels.customer, MARGIN + 5, y, { size: 9, bold: true })
   y += 17
   for (const line of [data.customer.name, ...data.customer.address, data.customer.taxId && `${labels.taxId}: ${data.customer.taxId}`].filter(Boolean)) {
-    page.text(line, MARGIN + 5, y, { size: 10 })
-    y += 13
+    for (const part of wrapText(line, 10, false, RIGHT - MARGIN - 10)) {
+      page.text(part, MARGIN + 5, y, { size: 10 })
+      y += 13
+    }
   }
   y += 14
 
@@ -531,7 +632,7 @@ export function renderDocumentPdf ({ data, title, number, headerLines, created, 
     y += 18
   }
   const newPage = () => {
-    page = pdf.addPage()
+    page = addPage()
     y = 62
   }
   header()
@@ -546,9 +647,9 @@ export function renderDocumentPdf ({ data, title, number, headerLines, created, 
     wrapped.forEach((line, index) => page.text(line, columns.concept, y + index * 12, { size: 9.5 }))
     if (row.quantity !== null) {
       page.text(String(row.quantity), columns.quantity, y, { size: 9.5, align: 'right' })
-      page.text(money(row.unitMinor), columns.price, y, { size: 9.5, align: 'right' })
+      page.text(data.netPrices ? netUnitPrice(row, data) : money(row.unitMinor), columns.price, y, { size: 9.5, align: 'right' })
     }
-    page.text(money(row.totalMinor), columns.amount, y, { size: 9.5, align: 'right' })
+    page.text(money(data.netPrices ? row.netMinor : row.totalMinor), columns.amount, y, { size: 9.5, align: 'right' })
     y += height
     page.line(MARGIN, y - 8, RIGHT, y - 8, { width: 0.4, gray: 0.8 })
   }
