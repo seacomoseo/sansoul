@@ -5,9 +5,13 @@ set -eu
 repo="${GITHUB_REPOSITORY:?Missing GITHUB_REPOSITORY}"
 repo_name="${GITHUB_REPOSITORY#*/}"
 gitlab_namespace="${GITLAB_NAMESPACE:-seacomoseo}"
-# Naming rule: <owner> when the repository is `site` (almost all), else <owner>-<repo>.
+# Naming rule (same as projectName in scripts/new/lib.js and layouts/partials/func/project.html):
+# <owner> when the repository is `site`, <repo> when the owner is the GitLab
+# namespace itself (seacomoseo/acme), else <owner>-<repo>.
 repo_owner="${repo%%/*}"
-if [ "$repo_name" = site ]; then gitlab_name="$repo_owner"; else gitlab_name="${repo_owner}-${repo_name}"; fi
+if [ "$repo_name" = site ]; then gitlab_name="$repo_owner"
+elif [ "$repo_owner" = "$gitlab_namespace" ]; then gitlab_name="$repo_name"
+else gitlab_name="${repo_owner}-${repo_name}"; fi
 gitlab_repo="${GITLAB_REPO:-${gitlab_namespace}/${gitlab_name}}"
 gitlab_username="${GL_USERNAME:-oauth2}"
 gitlab_api_base="${GITLAB_API_BASE:-https://gitlab.com/api/v4}"

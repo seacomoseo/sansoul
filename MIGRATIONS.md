@@ -42,6 +42,12 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.50.4 — 2026-12-23 — Copia en GitLab de los repos de `seacomoseo`
+
+- **Corrección:** la copia de `github.com/seacomoseo/<repo>` va a `gitlab.com/seacomoseo/<repo>`; antes iba a `seacomoseo/seacomoseo-<repo>`. El resto no cambia: `<owner>` si el repo es `site`, `<owner>-<repo>` en otro caso.
+- **Corrección:** el enlace «Copia de seguridad en GitLab» de `/admin` sigue la misma regla; en los repos de otras orgs llevaba a una página inexistente.
+- **Solo repos de `seacomoseo`:** la copia es un espejo y borra en GitLab las ramas que no estén en GitHub. Si `seacomoseo/<repo>` ya existe en GitLab, comprueba antes que no guarda nada único. Si la copia buena es `seacomoseo-<repo>`, renómbrala. Sin `GL_DEPLOY_KEY`, créala con `sh do new --only gitlab --apply`.
+
 ## 14.50.3 — 2026-12-22 — Formularios en navegadores antiguos y apóstrofos
 
 - **Corrección:** en navegadores sin `:has()` (Safari anterior a 15.4, Chrome anterior a 105, Firefox anterior a 121) el botón «Enviar» no hacía nada ni mostraba ningún error. El JavaScript de los formularios y el de la cabecera ya no usan `:has()` ni `:is()`.

@@ -10,7 +10,8 @@
 #   GL_DEPLOY_KEY         GitLab mirror by SSH deploy key (no expiry; preferred; the GitLab
 #                         project must exist with the key enabled and write access).
 #   GL_PAT                GitLab mirror by token (legacy; creates the project if missing) (GITLAB_NAMESPACE, default seacomoseo; project =
-#                         <owner>, or <owner>-<repo> if the repo is not `site`).
+#                         <owner>, or <owner>-<repo> if the repo is not `site`; <repo>
+#                         if the owner is that namespace).
 #   NETLIFY_AUTH_TOKEN    Netlify mirror of params.netlify (scripts/netlify-mirror.js).
 # Usage: sh core/ci/run [event]
 #   `schedule` (only in the stub of projects with params.netlify) publishes on

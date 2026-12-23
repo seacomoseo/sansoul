@@ -12,9 +12,11 @@ import path from 'node:path'
 export const GITLAB_NAMESPACE = 'seacomoseo'
 
 // One name per project (GitLab copy, Drive files): <owner> when the repository
-// is `site`, else <owner>-<repo>. Same rule as scripts/mirror-to-gitlab.sh.
+// is `site`, <repo> when the owner is the GitLab namespace itself, else
+// <owner>-<repo>. Same rule as scripts/mirror-to-gitlab.sh and func/project.html.
 export function projectName (owner, repo) {
-  return repo === 'site' ? owner : `${owner}-${repo}`
+  if (repo === 'site') return owner
+  return owner === GITLAB_NAMESPACE ? repo : `${owner}-${repo}`
 }
 
 export function secretsDir () {

@@ -43,7 +43,7 @@ export default {
     const params = readParams(ctx.dir)
     if (!ctx.project) return ctx.manual('Drive: falta el nombre del proyecto (--project «Nombre del Vault», se guarda en params.project)')
     const names = { md: `${ctx.project}.md`, tsv: `${ctx.project} accesos.tsv` }
-    const legacy = [ctx.domain, ctx.domain.replace(/^www\./, ''), ctx.name]
+    const legacy = [ctx.domain, ctx.domain.replace(/^www\./, ''), ctx.name, `${ctx.owner}-${ctx.repo}`]
     const files = {}
     for (const kind of ['md', 'tsv']) {
       const byId = kind === 'tsv' && params.drive_url && /\/d\/([\w-]+)/.exec(params.drive_url)?.[1]

@@ -28,9 +28,11 @@ const quietAsync = async fn => {
   try { return await fn() } finally { console.log = log }
 }
 
-test('project name: <owner> for site, <owner>-<repo> otherwise (GitLab and Drive)', () => {
+test('project name: <owner> for site, <repo> under seacomoseo, <owner>-<repo> otherwise (GitLab and Drive)', () => {
   assert.equal(projectName('acme', 'site'), 'acme')
   assert.equal(projectName('acme', 'podologo'), 'acme-podologo')
+  assert.equal(projectName('seacomoseo', 'el-regreso'), 'el-regreso')
+  assert.equal(projectName('seacomoseo', 'site'), 'seacomoseo')
 })
 
 test('new project context: defaults, normalized domain and mails', () => {

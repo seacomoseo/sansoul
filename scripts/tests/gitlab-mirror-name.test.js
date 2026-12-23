@@ -19,9 +19,13 @@ function target (repository, env = {}) {
   return /Target:\s+gitlab\.com\/(\S+)/.exec(out)?.[1]
 }
 
-test('GitLab copy name: <owner> for site, <owner>-<repo> otherwise', () => {
+test('GitLab copy name: <owner> for site, <repo> in the namespace itself, <owner>-<repo> otherwise', () => {
   assert.equal(target('clinicalopezdelamo/site'), 'seacomoseo/clinicalopezdelamo')
   assert.equal(target('clinicalopezdelamo/podologo'), 'seacomoseo/clinicalopezdelamo-podologo')
+  assert.equal(target('seacomoseo/el-regreso'), 'seacomoseo/el-regreso')
+  assert.equal(target('seacomoseo/el-regreso', { GL_PAT: '', GL_DEPLOY_KEY: 'k' }), 'seacomoseo/el-regreso')
+  assert.equal(target('seacomoseo/site'), 'seacomoseo/seacomoseo')
+  assert.equal(target('seacomoseo/el-regreso', { GITLAB_NAMESPACE: 'otro' }), 'otro/seacomoseo-el-regreso')
   assert.equal(target('3dnau/site', { GITLAB_NAMESPACE: 'otro' }), 'otro/3dnau')
   assert.equal(target('acme/site', { GITLAB_REPO: 'seacomoseo/legado' }), 'seacomoseo/legado')
   assert.equal(target('acme/podologo', { GL_PAT: '', GL_DEPLOY_KEY: 'k' }), 'seacomoseo/acme-podologo')

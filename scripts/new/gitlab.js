@@ -1,5 +1,6 @@
 /*
-Purpose: `gitlab` step. Backup project gitlab.com/seacomoseo/<name> (renamed
+Purpose: `gitlab` step. Backup project gitlab.com/seacomoseo/<name> (<name> is
+  projectName in lib.js, the target of scripts/mirror-to-gitlab.sh; renamed
   from --gitlab-old if given, else created) with a deploy key of its own (push,
   no expiry) whose private half only exists as the GL_DEPLOY_KEY Actions
   secret. --rotate regenerates the key; --delete-old removes the old project

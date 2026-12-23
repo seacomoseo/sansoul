@@ -114,7 +114,7 @@ Pasos, en este orden:
    workers.dev, que es el de la org: el Worker se llama como el repo (`<repo>.<org>.workers.dev`, p. ej.
    `site.acme.workers.dev`; `params.worker` solo para otro nombre). Worker, D1 y KV los crea el CI en el primer despliegue.
 4. **ci-token**: token de Cloudflare limitado a esa cuenta, guardado como secreto `CLOUDFLARE_API_TOKEN`.
-5. **gitlab**: copia de refuerzo `seacomoseo/<org>` (o `<org>-<repo>`) con su propia clave (`GL_DEPLOY_KEY`).
+5. **gitlab**: copia de refuerzo `seacomoseo/<org>` (o `<org>-<repo>`; `seacomoseo/<repo>` si el repo está en la org `seacomoseo`) con su propia clave (`GL_DEPLOY_KEY`).
 6. **netlify** (solo con `params.netlify`): comprueba el secreto `NETLIFY_AUTH_TOKEN`; el CI crea el espejo.
 7. **ga4**: propiedad en la cuenta de Sea Como SEO con flujo web, retención de 14 meses, evento clave `contact`,
    dimensiones `id`, `label` y `type`, y acceso de lectura para los correos del cliente. El ID va a
@@ -1062,7 +1062,7 @@ Hosting único: **Cloudflare Workers Free** (Worker con Static Assets en
 `main`, «Publicar cambios» en el CMS (`repository_dispatch`) o una ejecución
 manual lanzan el workflow `SanSoul`, que ejecuta `core/ci/run` en un solo job:
 
-1. copia en GitLab si existe el secreto `GL_DEPLOY_KEY` (clave SSH de despliegue sin caducidad; preferido) o, heredado, `GL_PAT` (`GITLAB_NAMESPACE`, por defecto `seacomoseo`). El proyecto se llama `<owner>`, o `<owner>-<repo>` si el repo no es `site`. Con la clave SSH debe existir ya, con la clave activada y permiso de escritura (se crea al migrar); con `GL_PAT` se crea solo si falta;
+1. copia en GitLab si existe el secreto `GL_DEPLOY_KEY` (clave SSH de despliegue sin caducidad; preferido) o, heredado, `GL_PAT` (`GITLAB_NAMESPACE`, por defecto `seacomoseo`). El proyecto se llama `<owner>`, `<repo>` si el owner es ese mismo namespace (`seacomoseo/acme`), o `<owner>-<repo>` si el repo no es `site`. Con la clave SSH debe existir ya, con la clave activada y permiso de escritura (se crea al migrar); con `GL_PAT` se crea solo si falta;
 2. Hugo Extended fijado por el motor, `pnpm install --frozen-lockfile` y `sh do build`;
 3. con `CLOUDFLARE_API_TOKEN`: `core/scripts/worker-config.js --resolve` elige la cuenta
    (la única que ve el token, o `CLOUDFLARE_ACCOUNT_ID`), busca o crea por nombre las
