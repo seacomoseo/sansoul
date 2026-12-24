@@ -26,8 +26,8 @@ function initEditorComponentStyles () {
   style.textContent = `
     :root:not(#aux) {
       [data-component-name="x-link"] {
-        color: var(--sui-primary-accent-color-text);
-        border-color: var(--sui-button-primary-background-color, var(--sui-primary-accent-color));
+        color: var(--cms-accent-text);
+        border-color: var(--cms-accent);
         border-width: 0;
         margin: 0;
       }
@@ -69,7 +69,7 @@ function initEditorComponentStyles () {
         justify-content: center;
         flex: none;
         color: inherit;
-        font-size: var(--sui-control-font-size, 16px);
+        font-size: var(--cms-font-size, 16px);
         line-height: 1;
         vertical-align: middle;
         pointer-events: none;
@@ -84,12 +84,12 @@ function initEditorComponentStyles () {
         border-bottom: 1px solid currentColor;
         gap: 0.3em;
         max-width: 100%;
-        line-height: var(--sui-control-line-height, 1.4);
+        line-height: var(--cms-line-height, 1.4);
       }
 
       .sansoul-editor-preview--link.is-button {
         border: 1px solid currentColor;
-        border-radius: var(--sui-control-border-radius, 4px);
+        border-radius: var(--cms-radius, 4px);
         padding: 0.15em 0.4em;
         text-decoration: none;
       }
@@ -139,7 +139,7 @@ function initEditorComponentStyles () {
         border: 0;
         padding: 0;
         margin: 0;
-        color: var(--sui-primary-accent-color-text);
+        color: var(--cms-accent-text);
         font-size: 75%;
         vertical-align: baseline;
       }
@@ -147,7 +147,7 @@ function initEditorComponentStyles () {
       [data-component-name="x-inline-image"],
       [data-component-name="x-shortcode"] {
         margin: 0;
-        font-family: var(--sui-font-family-monospace);
+        font-family: var(--cms-font-mono);
       }
 
       [data-component-name="x-shortcode"] {
@@ -155,7 +155,7 @@ function initEditorComponentStyles () {
       }
 
       .sansoul-editor-preview--shortcode {
-        font-family: var(--sui-font-family-monospace);
+        font-family: var(--cms-font-mono);
       }
     }
   `
@@ -520,9 +520,7 @@ function findDialogFieldControl (dialog, label) {
   }) ?? null
 }
 
-function setTextControlValue (control, value) {
-  if (!control || control.value) return false
-
+function writeTextControl (control, value) {
   const prototype = control instanceof HTMLTextAreaElement
     ? HTMLTextAreaElement.prototype
     : HTMLInputElement.prototype
@@ -531,6 +529,19 @@ function setTextControlValue (control, value) {
   descriptor?.set?.call(control, value)
   control.dispatchEvent(new Event('input', { bubbles: true, composed: true }))
   control.dispatchEvent(new Event('change', { bubbles: true, composed: true }))
+}
+
+// Sveltia empties the fields once the dialog has opened, so a value written
+// right away can be lost: write it again if that happens.
+const PREFILL_SETTLE = 200
+
+function setTextControlValue (control, value) {
+  if (!control || control.value) return false
+
+  writeTextControl(control, value)
+  setTimeout(function () {
+    if (control.isConnected && !control.value) writeTextControl(control, value)
+  }, PREFILL_SETTLE)
 
   return true
 }
@@ -566,16 +577,16 @@ function dialogMatchesLabel (dialog, label) {
   return normalizeLabelText(dialog.textContent).toLocaleLowerCase().includes(wanted)
 }
 
-function submitSingleFieldDialog (dialog) {
+function submitSingleFieldDialog (dialog, control) {
   const submitButtons = Array.from(dialog.querySelectorAll('button[type="submit"]')).filter(function (button) {
     return button instanceof HTMLButtonElement && !button.disabled && button.getClientRects().length > 0
   })
 
   if (submitButtons.length !== 1) return false
 
-  requestAnimationFrame(function () {
-    if (submitButtons[0].isConnected) submitButtons[0].click()
-  })
+  setTimeout(function () {
+    if (submitButtons[0].isConnected && control.value) submitButtons[0].click()
+  }, PREFILL_SETTLE + 50)
 
   return true
 }
@@ -618,7 +629,7 @@ function applyPendingSelectionToDialogs () {
     if (isSimpleTextComponent && controls.length === 1) {
       if (setTextControlValue(controls[0], pendingRichTextSelection.text)) {
         pendingRichTextSelection = null
-        submitSingleFieldDialog(dialog)
+        submitSingleFieldDialog(dialog, controls[0])
       }
       return
     }

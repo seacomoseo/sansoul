@@ -2,7 +2,7 @@
 import { fieldGroups } from '@params'
 import { loadFieldGroupConfig, prepareFieldGroups } from './field-groups'
 
-// Interface language Sveltia will use (0.245): its preferences are JSON in
+// Interface language Sveltia will use: its preferences are JSON in
 // localStorage['sveltia-cms.prefs']; 'auto' (also what 'en' becomes) or no
 // choice means the first browser language it has a translation for.
 const SVELTIA_LANGUAGES = ['ar', 'bg', 'ca', 'cs', 'da', 'de', 'el', 'en', 'es', 'fa', 'fi', 'fr', 'he', 'hr', 'it', 'ja', 'ko', 'nl', 'pl', 'pt', 'ru', 'sk', 'sv', 'tr', 'uk', 'vi', 'zh']
@@ -41,7 +41,8 @@ async function registerPanels (CMS) {
 
 async function initializeCMS () {
   const CMS = window.CMS
-  const panels = registerPanels(CMS)
+  // A menu entry must never keep the editor from opening.
+  const panels = registerPanels(CMS).catch(error => console.error('SanSoul panels were left out of the CMS menu (open /admin/<panel>/).', error))
   const source = await loadFieldGroupConfig(window.document)
   let groups
   try {

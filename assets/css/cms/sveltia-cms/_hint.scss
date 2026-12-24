@@ -20,7 +20,7 @@
     font-feature-settings: 'liga';
     -webkit-font-feature-settings: 'liga';
     -webkit-font-smoothing: antialiased;
-    color: var(--sui-button-primary-background-color, var(--sui-primary-accent-color));
+    color: var(--cms-accent);
     margin: 0.2em 0 -0.3em 0.2em;
   }
   &:has(.hint):hover::before {
@@ -30,8 +30,8 @@
 .hint {
   position: absolute;
   padding: 10px 18px;
-  border-radius: var(--sui-control-medium-border-radius);
-  background-color: var(--sui-textbox-background-color);
+  border-radius: var(--cms-radius);
+  background-color: var(--cms-field);
   opacity: 1;
   &:not(.footer:hover *) {
     display: none;

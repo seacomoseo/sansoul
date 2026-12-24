@@ -1,5 +1,5 @@
-/* Forms panel. Tokens mirror Sveltia CMS (@sveltia/ui); inside the CMS the
-   page copies the live --sui-* values of the parent, so theme changes follow. */
+/* Forms panel. Colours and sizes match Sveltia CMS, but they are the panels' own:
+   inside the CMS only its light or dark theme is followed (js/panel-theme.js). */
 @font-face {
   font-family: "Source Sans 3"; font-style: normal; font-weight: 200 900; font-display: swap;
   src: url("https://cdn.jsdelivr.net/fontsource/fonts/source-sans-3:vf@5.3.1/latin-wght-normal.woff2") format("woff2-variations");
@@ -19,9 +19,8 @@
 /* The CMS already shows the page name: no repeated title when embedded. */
 [data-embedded] h1 { display: none; }
 :root {
-  /* Same names and values as Sveltia CMS (@sveltia/ui), read from the live CMS.
-     Inside the CMS the page overwrites them with the parent's, so this block
-     (light) and the dark one below are the only places where colors live. */
+  /* This block (light) and the dark one below are the only places where
+     colors live. The names are the ones Sveltia CMS used before its version 5. */
   color-scheme: light;
   --sui-base-hue: 210;
   --sui-background-color-1-hsl: var(--sui-base-hue) 5% 100%;

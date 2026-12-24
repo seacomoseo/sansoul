@@ -1,0 +1,21 @@
+// The only place that reads Sveltia's own variables: they change between its
+// versions (widgets/_select.scss sets one, to colour a dot). The rest uses these, and a renamed one falls back to its value.
+:root {
+  --cms-accent: var(--sui-color-accent, light-dark(#1466b8, #06c));
+  --cms-accent-text: var(--sui-color-accent-text, light-dark(#1466b8, #3399ff));
+  --cms-text: var(--sui-control-color, light-dark(#3d4043, #bcbfc3));
+  --cms-text-disabled: var(--sui-color-text-disabled, light-dark(#a2a6aa, #50595f));
+  --cms-surface: var(--sui-control-background-color, light-dark(#eaebec, #25292d));
+  --cms-field: var(--sui-textbox-background-color, light-dark(#fff, #121416));
+  --cms-border: var(--sui-control-border-color, light-dark(#b5b8ba, #373d43));
+  --cms-error-text: var(--sui-color-error-text, light-dark(#760a0a, #f58989));
+  --cms-error-border: var(--sui-color-error-border, light-dark(#ca6868, #8f3232));
+  --cms-success-border: var(--sui-color-success-border, light-dark(#a0d586, #518f32));
+  --cms-radius: var(--sui-control-md-border-radius, 4px);
+  --cms-button-sm-height: var(--sui-button-sm-height, 24px);
+  --cms-checkbox-height: var(--sui-checkbox-height, 20px);
+  --cms-font-heading: var(--sui-font-family-heading, "Source Sans 3", system-ui, sans-serif);
+  --cms-font-mono: var(--sui-font-family-monospace, "Noto Sans Mono", ui-monospace, monospace);
+  --cms-font-size: var(--sui-control-font-size, 15px);
+  --cms-line-height: var(--sui-control-line-height, 1.4);
+}

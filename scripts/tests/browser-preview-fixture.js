@@ -60,7 +60,7 @@ window.CMS.registerCustomFormat = (name, extension, codec) => registerFormat(nam
 </script>`
   const indexPath = path.join(destination, 'admin/index.html')
   const index = readFileSync(indexPath, 'utf8')
-  writeFileSync(indexPath, index.replace(/(<script src="https:\/\/unpkg.com\/@sveltia\/cms@[^"]+"><\/script>)/, '$1' + observer))
+  writeFileSync(indexPath, index.replace(/(<script src="https:\/\/unpkg.com\/@sveltia\/cms\/[^"]+"><\/script>)/, '$1' + observer))
 }
 writeFileSync(path.join(destination, 'seed/manifest.json'), JSON.stringify({ files }))
 console.log(`Snapshot ready: ${destination}\nServe it with python3 -m http.server 13143 --bind 127.0.0.1 --directory ${destination}\nOpen http://127.0.0.1:13143/admin/ and choose Start Demo.`)

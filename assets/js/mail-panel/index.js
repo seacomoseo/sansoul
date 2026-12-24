@@ -1,6 +1,8 @@
 // Site mail panel («Correo»). Runs at /admin/mail/, normally inside Sveltia CMS
 // (CMS.registerCustomPage). Same authorization as the forms panel: the GitHub
 // session of the CMS, checked by the Worker for push access to the repository.
+import { adoptTheme } from '../panel-theme.js'
+
 const API = '/api/mail/admin/'
 
 function pageLang () {
@@ -191,25 +193,6 @@ function h (tag, attrs = {}, ...children) {
 
 function icon (name) {
   return h('span', { class: 'ms', 'aria-hidden': 'true' }, name)
-}
-
-function adoptTheme () {
-  document.documentElement.dataset.theme = window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-  let parentRoot
-  try {
-    if (window.parent === window || window.parent.location.origin !== location.origin) return
-    parentRoot = window.parent.document.querySelector('.sui.app-shell') || window.parent.document.body
-  } catch {
-    return
-  }
-  const style = window.parent.getComputedStyle(parentRoot)
-  for (let index = 0; index < style.length; index++) {
-    const name = style[index]
-    if (name.startsWith('--sui-')) document.documentElement.style.setProperty(name, style.getPropertyValue(name))
-  }
-  const lightness = Number(style.getPropertyValue('--sui-background-color-1-hsl').trim().split(/\s+/)[2]?.replace('%', ''))
-  if (Number.isFinite(lightness)) document.documentElement.dataset.theme = lightness < 50 ? 'dark' : 'light'
-  document.documentElement.dataset.embedded = 'true'
 }
 
 function framedElsewhere () {

@@ -1,13 +1,13 @@
 [data-field-type="object"] {
   position: relative;
   > header:not(:has(.required)) {
-    padding-left: calc(var(--sui-checkbox-height) + 6px);
+    padding-left: calc(var(--cms-checkbox-height) + 6px);
   }
   > .field-wrapper {
     display: grid;
     > .checkbox {
       position: absolute;
-      top: calc(var(--field-editor-padding) + (var(--sui-button-small-height) - 24px) / 2);
+      top: calc(var(--field-editor-padding) + (var(--cms-button-sm-height) - 24px) / 2);
       margin: 0;
       label {
         display: none;

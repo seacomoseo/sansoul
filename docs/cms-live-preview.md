@@ -4,9 +4,9 @@ La vista previa está activada de forma predeterminada en las colecciones de con
 
 El panel abre la página real compilada por Hugo y le aplica el borrador sin guardar. Hugo conserva la fusión de `data/types/all.yml`, el tipo, las secciones reutilizables y la página. El cliente no vuelve a implementar esa composición. El aviso superior recuerda que es experimental y puede haber diferencias con el resultado publicado.
 
-La integración fija Sveltia CMS **0.245.1**, incluida la URL de sus chunks, para
-validar las APIs de Markdown y `data-key-path` con una versión reproducible.
-No mezcla un bundle principal antiguo en caché con módulos de otra versión.
+La integración usa siempre la última versión de Sveltia CMS (probada con la
+5.21.1). Depende de sus APIs públicas de vista previa y de `data-key-path`; si
+una versión nueva las cambia, el CMS abre igualmente sin la vista previa propia.
 
 ## Campos y Markdown
 

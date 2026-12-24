@@ -590,7 +590,7 @@ function loadDomIconSource (container, sources, size) {
       mask.style.display = 'block'
       mask.style.width = size
       mask.style.height = size
-      mask.style.backgroundColor = 'var(--sui-button-primary-background-color, var(--sui-primary-accent-color, currentColor))'
+      mask.style.backgroundColor = 'var(--cms-accent, currentColor)'
       mask.style.webkitMaskImage = `url("${source.url}")`
       mask.style.webkitMaskPosition = 'center'
       mask.style.webkitMaskRepeat = 'no-repeat'
@@ -645,7 +645,7 @@ export function createIconPreviewElement (value = '', options = {}) {
 
   if (mode === 'material') {
     element.textContent = rawValue
-    element.style.color = 'var(--sui-button-primary-background-color, var(--sui-primary-accent-color, currentColor))'
+    element.style.color = 'var(--cms-accent, currentColor)'
     element.style.fontFamily = '"Material Symbols Outlined"'
     element.style.fontWeight = 'normal'
     element.style.fontStyle = 'normal'
@@ -668,7 +668,7 @@ export function createIconPreviewElement (value = '', options = {}) {
 
   if (mode === 'text') {
     element.textContent = rawValue
-    element.style.fontFamily = 'var(--sui-heading-font-family, inherit)'
+    element.style.fontFamily = 'var(--cms-font-heading, inherit)'
     element.style.fontWeight = '700'
     return element
   }
@@ -712,10 +712,10 @@ export function initCustomFields () {
       display: grid;
       width: 100%;
       overflow: hidden;
-      border: 1px solid var(--sui-control-border-color);
-      border-radius: calc(var(--sui-control-border-radius) * 1.5);
-      background: var(--sui-control-background-color);
-      color: var(--sui-control-foreground-color);
+      border: 1px solid var(--cms-border);
+      border-radius: calc(var(--cms-radius) * 1.5);
+      background: var(--cms-surface);
+      color: var(--cms-text);
     }
 
     .icon-field__inline .icon-field__dialog-body {
@@ -732,9 +732,9 @@ export function initCustomFields () {
     .icon-field__category,
     .icon-field__emoji-category,
     .icon-field__emoji-option {
-      border: 1px solid var(--sui-control-border-color);
-      background: var(--sui-control-background-color);
-      color: var(--sui-control-foreground-color);
+      border: 1px solid var(--cms-border);
+      background: var(--cms-surface);
+      color: var(--cms-text);
     }
 
     .icon-field__trigger {
@@ -743,7 +743,7 @@ export function initCustomFields () {
       width: 46px;
       height: 46px;
       overflow: hidden;
-      border-radius: var(--sui-control-border-radius);
+      border-radius: var(--cms-radius);
       padding: 0;
       cursor: pointer;
     }
@@ -762,7 +762,7 @@ export function initCustomFields () {
     .icon-field__emoji-category:focus-visible,
     .icon-field__emoji-option:hover,
     .icon-field__emoji-option:focus-visible {
-      border-color: var(--sui-primary-accent-color);
+      border-color: var(--cms-accent);
     }
 
     .icon-field__mask,
@@ -775,7 +775,7 @@ export function initCustomFields () {
     }
 
     .icon-field__mask {
-      background-color: var(--sui-button-primary-background-color, var(--sui-primary-accent-color));
+      background-color: var(--cms-accent);
       -webkit-mask-position: center;
       -webkit-mask-repeat: no-repeat;
       -webkit-mask-size: contain;
@@ -790,7 +790,7 @@ export function initCustomFields () {
     .icon-field__empty {
       width: 18px;
       height: 18px;
-      border: 1px dashed var(--sui-disabled-foreground-color);
+      border: 1px dashed var(--cms-text-disabled);
       border-radius: 4px;
       opacity: .7;
     }
@@ -817,10 +817,10 @@ export function initCustomFields () {
       width: 100%;
       max-height: min(800px, calc(100vh - 32px));
       overflow: hidden;
-      border: 1px solid var(--sui-control-border-color);
-      border-radius: calc(var(--sui-control-border-radius) * 1.5);
-      background: var(--sui-control-background-color);
-      color: var(--sui-control-foreground-color);
+      border: 1px solid var(--cms-border);
+      border-radius: calc(var(--cms-radius) * 1.5);
+      background: var(--cms-surface);
+      color: var(--cms-text);
       box-shadow: 0 24px 80px rgb(0 0 0 / .3);
     }
 
@@ -834,12 +834,12 @@ export function initCustomFields () {
 
     .icon-field__dialog-header {
       justify-content: space-between;
-      border-bottom: 1px solid var(--sui-control-border-color);
+      border-bottom: 1px solid var(--cms-border);
     }
 
     .icon-field__dialog-footer {
       justify-content: space-between;
-      border-top: 1px solid var(--sui-control-border-color);
+      border-top: 1px solid var(--cms-border);
     }
 
     .icon-field__dialog-title {
@@ -863,7 +863,7 @@ export function initCustomFields () {
     .icon-field__category,
     .icon-field__emoji-category,
     .icon-field__emoji-option {
-      border-radius: var(--sui-control-border-radius);
+      border-radius: var(--cms-radius);
       font: inherit;
       cursor: pointer;
     }
@@ -886,7 +886,7 @@ export function initCustomFields () {
       flex: none;
       white-space: nowrap;
     }
-    .icon-field__clear { color: var(--sui-error-foreground-color, #b42318); }
+    .icon-field__clear { color: var(--cms-error-text, #b42318); }
 
     .icon-field__modes,
     .icon-field__categories,
@@ -899,8 +899,8 @@ export function initCustomFields () {
     .icon-field__mode[aria-pressed="true"],
     .icon-field__category[aria-pressed="true"],
     .icon-field__emoji-category[aria-pressed="true"] {
-      border-color: var(--sui-primary-accent-color);
-      box-shadow: inset 0 0 0 1px var(--sui-primary-accent-color);
+      border-color: var(--cms-accent);
+      box-shadow: inset 0 0 0 1px var(--cms-accent);
     }
 
     .icon-field__category,
@@ -934,12 +934,12 @@ export function initCustomFields () {
       width: 42px;
       height: 42px;
       overflow: hidden;
-      border-radius: var(--sui-control-border-radius);
+      border-radius: var(--cms-radius);
       font-size: 24px;
     }
 
     .icon-field__material {
-      color: var(--sui-button-primary-background-color, var(--sui-primary-accent-color));
+      color: var(--cms-accent);
       font-family: "Material Symbols Outlined";
       font-weight: normal;
       font-style: normal;
@@ -959,7 +959,7 @@ export function initCustomFields () {
     .icon-field__text-preview {
       overflow: hidden;
       padding: 0 5px;
-      font-family: var(--sui-heading-font-family, inherit);
+      font-family: var(--cms-font-heading, inherit);
       font-weight: 700;
       font-size: 11px;
       white-space: nowrap;
@@ -1010,7 +1010,7 @@ export function initCustomFields () {
       gap: 5px;
       min-height: 70px;
       padding: 9px 5px;
-      border-radius: var(--sui-control-border-radius);
+      border-radius: var(--cms-radius);
       font: inherit;
       text-align: center;
       cursor: pointer;
@@ -1018,9 +1018,9 @@ export function initCustomFields () {
 
     .icon-field__result[aria-pressed="true"],
     .icon-field__emoji-option[aria-pressed="true"] {
-      border-color: var(--sui-primary-accent-color);
-      box-shadow: inset 0 0 0 1px var(--sui-primary-accent-color);
-      background: color-mix(in srgb, var(--sui-primary-accent-color) 12%, var(--sui-control-background-color));
+      border-color: var(--cms-accent);
+      box-shadow: inset 0 0 0 1px var(--cms-accent);
+      background: color-mix(in srgb, var(--cms-accent) 12%, var(--cms-surface));
     }
 
     .icon-field__name {
@@ -1034,12 +1034,12 @@ export function initCustomFields () {
     .icon-field__source,
     .icon-field__help,
     .icon-field__status {
-      color: var(--sui-disabled-foreground-color);
+      color: var(--cms-text-disabled);
       font-size: 12px;
     }
 
     .icon-field__source { font-size: 10px; }
-    .icon-field__error { color: var(--sui-error-foreground-color, #b42318); font-size: 12px; }
+    .icon-field__error { color: var(--cms-error-text, #b42318); font-size: 12px; }
 
     .icon-field__emoji-grid {
       display: grid;

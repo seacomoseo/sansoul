@@ -42,6 +42,15 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.52.0 — 2026-12-24 — Sveltia CMS siempre en su última versión
+
+- `/admin/` carga la última versión de Sveltia CMS, sin fijarla y sin `integrity` (una huella bloquearía el CMS en cada publicación). Sustituye a la 0.245.1 fijada en 14.48.1. Puede fallar algún rato si una versión nueva cambia algo.
+- Las variables de color y tamaño de Sveltia solo se leen en `assets/css/cms/_tokens.scss`, con un valor de reserva (`widgets/_select.scss` escribe una, para el color de Sí/No); los paneles «Formularios», «Correo» y «Pedidos» usan colores propios y solo siguen el tema claro u oscuro del CMS. Si no se pueden añadir los paneles al menú, el CMS abre igualmente.
+- Al marcar texto y pulsar «Marcador», «Insertado», etc., el diálogo vuelve a salir con ese texto escrito.
+- Con `cms_editorial: true`, Sveltia ya no publica un SVG subido a un campo de solo imagen (podría llevar código): pide otro formato o fusionar la petición en GitHub. Los cambios de la biblioteca de archivos también pasan por revisión.
+- Al guardar una entrada sin orden desaparece el `weight: null` que añadía la versión anterior.
+- Sin acciones en el proyecto, salvo que tenga un `config` del CMS propio con [opciones retiradas en la 5.0](https://sveltiacms.app/en/docs/migration/earlier-versions).
+
 ## 14.51.0 — 2026-12-23 — Factura completa para quien da el NIF después
 
 - Nuevo `POST /api/commerce/admin/orders/<id>/replacement-invoice`: emite la factura completa que sustituye a una simplificada, con serie propia (`invoice.series.full_prefix`, por defecto `F` + `prefix`) y referencia a la original, que se conserva. Sin `issue: true` devuelve un borrador y no escribe nada. Detalle en README, «Avisos completos y factura PDF».

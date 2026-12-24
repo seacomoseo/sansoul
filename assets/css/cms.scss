@@ -1,5 +1,6 @@
 @use "sass:meta";
 @use 'cms/_func';
+@include meta.load-css('cms/_tokens');
 :root:not(#aux) {
   @include meta.load-css('cms/sveltia-cms/_hint');
   @include meta.load-css('cms/sveltia-cms/_hide');

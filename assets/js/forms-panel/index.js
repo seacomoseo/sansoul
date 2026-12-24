@@ -1,6 +1,8 @@
 // Forms panel of the project. Runs at /admin/forms/, normally inside Sveltia
 // CMS (CMS.registerCustomPage). People are authorized with the GitHub session
 // of the CMS; the Worker checks push access to the site repository.
+import { adoptTheme } from '../panel-theme.js'
+
 const API = '/api/forms/admin/'
 // Inside the CMS follow its interface language (same origin), else this page's.
 function pageLang () {
@@ -385,28 +387,6 @@ function h (tag, attrs = {}, ...children) {
   }
   for (const child of children.flat()) if (child != null && child !== false) node.append(child)
   return node
-}
-
-// Inside the CMS, adopt its theme (light/dark and tokens) from the parent page.
-function adoptTheme () {
-  const system = window.matchMedia('(prefers-color-scheme: dark)')
-  document.documentElement.dataset.theme = system.matches ? 'dark' : 'light'
-  let parentRoot
-  try {
-    if (window.parent === window || window.parent.location.origin !== location.origin) return
-    parentRoot = window.parent.document.querySelector('.sui.app-shell') || window.parent.document.body
-  } catch {
-    return
-  }
-  const style = window.parent.getComputedStyle(parentRoot)
-  for (let index = 0; index < style.length; index++) {
-    const name = style[index]
-    if (name.startsWith('--sui-')) document.documentElement.style.setProperty(name, style.getPropertyValue(name))
-  }
-  // The CMS theme can differ from the system's: judge it by its own background.
-  const lightness = Number(style.getPropertyValue('--sui-background-color-1-hsl').trim().split(/\s+/)[2]?.replace('%', ''))
-  if (Number.isFinite(lightness)) document.documentElement.dataset.theme = lightness < 50 ? 'dark' : 'light'
-  document.documentElement.dataset.embedded = 'true'
 }
 
 // Framed by another origin: render nothing (clickjacking guard).

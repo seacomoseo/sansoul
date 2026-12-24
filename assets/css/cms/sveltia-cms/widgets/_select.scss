@@ -1,5 +1,6 @@
+// Colours the dot of the chosen option. The radio reads its accent from Sveltia's variable.
 [data-field-type="select"] button[aria-checked="true"] {
-  &[value="undefined"] { --sui-primary-accent-color: var(--sui-disabled-foreground-color); }
-  &[value="true"]      { --sui-primary-accent-color: var(--sui-success-border-color); }
-  &[value="false"]     { --sui-primary-accent-color: var(--sui-error-border-color); }
+  &:is([value=""], [value="undefined"]) { --sui-color-accent-border: var(--cms-text-disabled); }
+  &[value="true"]      { --sui-color-accent-border: var(--cms-success-border); }
+  &[value="false"]     { --sui-color-accent-border: var(--cms-error-border); }
 }
