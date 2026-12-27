@@ -684,12 +684,15 @@ async function saveQuote (request, db, env, catalog, now) {
     // An edited proforma goes back to draft: its link stops paying until it is sent
     // again, and a payment already open at Stripe for the old amount is closed first.
     await closeAttempt(db, env, row.order_id, now)
-    const [result] = await db.batch([
+    // Same condition in both writes: an edit that loses to another one deletes no links.
+    const unchanged = "status IN ('draft', 'sent') AND updated_at = ? AND data_json = ? AND order_id IS ?"
+    const guard = [row.updated_at, row.data_json, row.order_id]
+    const [, result] = await db.batch([
+      db.prepare(`DELETE FROM quote_links WHERE quote_id = ? AND EXISTS (SELECT 1 FROM quotes WHERE id = ? AND ${unchanged})`).bind(row.id, row.id, ...guard),
       db.prepare(`
         UPDATE quotes SET data_json = ?, total_minor = ?, status = 'draft', token_hash = NULL, order_id = NULL, updated_at = ?
-        WHERE id = ? AND status IN ('draft', 'sent') AND updated_at = ? AND data_json = ? AND order_id IS ?
-      `).bind(json, data.totalMinor, now, row.id, row.updated_at, row.data_json, row.order_id),
-      db.prepare("DELETE FROM quote_links WHERE quote_id = ? AND EXISTS (SELECT 1 FROM quotes WHERE id = ? AND status = 'draft' AND data_json = ?)").bind(row.id, row.id, json)
+        WHERE id = ? AND ${unchanged}
+      `).bind(json, data.totalMinor, now, row.id, ...guard)
     ])
     if (!result.meta?.changes) throw new CommerceError('quote_changed', 409)
     return jsonResponse({ quote: publicQuote(await loadQuote(db, row.id)) })
@@ -906,8 +909,9 @@ async function quoteByToken (db, token, now) {
   if (row) return row
   // Whoever has a stored link got it from the mail: that send did arrive.
   const stored = await find('q.id = (SELECT quote_id FROM quote_links WHERE token_hash = ?)')
-  if (!stored || stored.status === 'paid') return stored
-  await promoteLink(db, stored, tokenHash, now)
+  if (stored?.status === 'paid') return stored
+  // Without a stored link, it may have been promoted between both reads.
+  if (stored) await promoteLink(db, stored, tokenHash, now)
   return await find('q.token_hash = ?')
 }
 

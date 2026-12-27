@@ -106,6 +106,7 @@ function network () {
     intents: new Map(),
     calls: [],
     down: false,
+    refuses: null,
     mailFails: false,
     mailAnswerLost: false,
     beforeCreate: null,
@@ -133,6 +134,7 @@ function network () {
       assert.equal(hostname, 'api.stripe.com')
       net.calls.push(`${method} ${pathname}`)
       if (net.down) throw new Error('synthetic network failure')
+      if (net.refuses) return json({ error: { type: 'invalid_request_error' } }, net.refuses)
       const intent = pathname.match(/^\/v1\/payment_intents\/(.+)$/)
       if (intent) return net.intents.has(intent[1]) ? json({ id: intent[1], status: net.intents.get(intent[1]) }) : json({ error: { code: 'resource_missing' } }, 404)
       if (pathname === '/v1/checkout/sessions') {
@@ -461,6 +463,37 @@ test('send: from two tabs at once, the last mail works', () => shop(async ({ adm
   assert.equal(first.status, working[1] === 200 ? 200 : 409)
 }))
 
+test('edit: the one that loses to another does not delete the link of a later send', () => shop(async ({ sent, link, view, admin, net, quote, db }) => {
+  const { id } = await sent()
+  const edited = { ...INPUT, id, shipping_minor: 2500 }
+  // While this edit is about to write, the same one is saved from another tab and sent;
+  // Gmail delivers it but the answer is lost, so the link is only in quote_links.
+  db.before = async sql => {
+    if (!/UPDATE quotes SET data_json/.test(sql)) return
+    db.before = null
+    assert.equal((await admin('quotes', edited)).status, 200)
+    net.mailAnswerLost = true
+    assert.notEqual((await admin(`quotes/${id}/send`)).status, 200)
+    net.mailAnswerLost = false
+  }
+  assert.equal((await admin('quotes', edited)).body.error, 'quote_changed')
+  assert.equal((await view(link())).status, 200)
+  assert.equal(quote().status, 'sent')
+}))
+
+test('send: a link opened while it is being promoted works', () => shop(async ({ admin, link, view, net, db }) => {
+  const { body } = await admin('quotes', INPUT)
+  net.mailAnswerLost = true
+  assert.notEqual((await admin(`quotes/${body.quote.id}/send`)).status, 200)
+  // Between the two reads of one visit, another visit promotes the link.
+  db.afterRead = async sql => {
+    if (!/WHERE q\.token_hash = \?/.test(sql)) return
+    db.afterRead = null
+    assert.equal((await view(link())).status, 200)
+  }
+  assert.equal((await view(link())).status, 200)
+}))
+
 async function deliver (env, type, object, id) {
   const body = JSON.stringify({ id, type, created: Math.floor(Date.now() / 1000), livemode: false, data: { object } })
   return handleWebhook(new Request(`${ORIGIN}/api/commerce/webhook`, { method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': await makeStripeSignature(body, WEBHOOK_SECRET) }, body }), env)
@@ -500,6 +533,12 @@ test('a payment Stripe reported as expired is not asked again; an old one surviv
   net.down = true
   assert.equal((await admin(`quotes/${id}/cancel`)).body.error, 'quote_payment_unknown')
   net.down = false
+  // So does a revoked key or one without permission: the payment may exist.
+  for (const status of [401, 403]) {
+    net.refuses = status
+    assert.equal((await admin(`quotes/${id}/cancel`)).body.error, 'quote_payment_unknown')
+  }
+  net.refuses = null
   assert.equal((await admin(`quotes/${id}/cancel`)).status, 200)
 }))
 
@@ -563,6 +602,22 @@ test('a webhook that arrives before its order recovers the address from Stripe',
   const details = sqlite.prepare('SELECT * FROM order_delivery_details').get()
   assert.equal(details.address_line1, 'Calle 1')
   assert.equal(details.buyer_email, 'cliente@example.invalid')
+}))
+
+test('a payment_intent webhook that arrives before its order also recovers the address', () => shop(async ({ sent, link, pay, net, env, admin, orders, sqlite }) => {
+  await sent()
+  await pay(link())
+  const session = net.open()[0]
+  net.pay(session)
+  const [order] = orders()
+  sqlite.exec('PRAGMA foreign_keys = OFF; DELETE FROM orders; PRAGMA foreign_keys = ON')
+  const intent = { object: 'payment_intent', id: session.payment_intent, amount: session.amount_total, amount_received: session.amount_total, currency: 'eur', metadata: session.metadata }
+  assert.equal((await deliver(env, 'payment_intent.succeeded', intent, 'evt_early2')).status, 503)
+  const columns = Object.keys(order)
+  sqlite.prepare(`INSERT INTO orders (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`).run(...Object.values(order))
+  assert.equal((await admin('reconcile?operation=unmatched_webhooks')).body.unmatched_recovered, 1)
+  assert.equal(orders()[0].fulfillment_status, 'ready')
+  assert.equal(sqlite.prepare('SELECT postal_code FROM order_delivery_details').get().postal_code, '30140')
 }))
 
 test('reconciling a paid order also brings its address', () => shop(async ({ sent, link, pay, net, admin, orders, sqlite }) => {

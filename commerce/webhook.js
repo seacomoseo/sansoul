@@ -198,7 +198,9 @@ export async function replayUnmatchedWebhook (db, env, row, now = Math.floor(Dat
   const order = await findOrder(db, event, checked)
   if (!order) return false
   validateEventOrder(event, checked, order)
-  if (checked.sessionId && ['paid', 'pending'].includes(checked.state)) checked.deliveryDetails = await sessionDelivery(env, checked.sessionId, order)
+  // A payment_intent event does not name its session: the order may know it.
+  const sessionId = checked.sessionId || order.session_id
+  if (sessionId && ['paid', 'pending'].includes(checked.state)) checked.deliveryDetails = await sessionDelivery(env, sessionId, order)
   return applyEvent(db, event, row.body_sha256, order, checked, now)
 }
 

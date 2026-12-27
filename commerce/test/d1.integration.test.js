@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { makeStripeSignature } from '../signature.js'
+import { MIGRATIONS } from './migrations.js'
 import { CHECKOUT_RECOVERY_TTL_SECONDS, STRIPE_IDEMPOTENCY_RETRY_TTL_SECONDS } from '../expiry.js'
 
 const TEST_DIR = dirname(fileURLToPath(import.meta.url))
@@ -368,7 +369,10 @@ export async function onRequest (context) {
     await runWrangler(['d1', 'execute', databaseName, '--local', '--file', resolve(THEME, 'commerce/migrations/0006_bounded_maintenance.sql')], workspace)
     await runWrangler(['d1', 'execute', databaseName, '--local', '--file', resolve(THEME, 'commerce/migrations/0007_invoices.sql')], workspace)
     await runWrangler(['d1', 'execute', databaseName, '--local', '--file', resolve(THEME, 'commerce/migrations/0008_buyer_tax_and_delivery_notes.sql')], workspace)
-    await runWrangler(['d1', 'execute', databaseName, '--local', '--file', resolve(THEME, 'commerce/migrations/0009_audience_contacts.sql')], workspace)
+    // The rest go in one file: only the ones above need checks in between.
+    const laterMigrations = resolve(workspace, 'later-migrations.sql')
+    writeFileSync(laterMigrations, MIGRATIONS.filter(name => name > '0009').map(name => readFileSync(resolve(THEME, `commerce/migrations/${name}`), 'utf8')).join('\n'))
+    await runWrangler(['d1', 'execute', databaseName, '--local', '--file', laterMigrations], workspace)
     const migratedCursors = await queryD1(databaseName, 'SELECT * FROM commerce_operation_cursors ORDER BY operation', workspace)
     assert.deepEqual(migratedCursors, [
       { operation: 'expiration', cursor_created_at: 0, cursor_id: '', updated_at: 0, revision: 0 },
@@ -1705,7 +1709,6 @@ test('Pages Functions + local D1: unfinished checkout recovery, with and without
     }
     writeFileSync(catalogPath, `export const catalog = ${JSON.stringify(catalog)}\n`)
     writeFileSync(resolve(publicDir, '_routes.json'), `${JSON.stringify({ version: 1, include: ['/api/commerce/*'], exclude: [] })}\n`)
-    const { MIGRATIONS } = await import('./migrations.js')
     for (const name of MIGRATIONS) await runWrangler(['d1', 'execute', databaseName, '--local', '--file', resolve(THEME, `commerce/migrations/${name}`)], workspace)
     await runWrangler(['d1', 'execute', databaseName, '--local', '--command', `INSERT INTO inventory (product_id, on_hand, updated_at) VALUES ('${firstId}', 5, 1)`], workspace)
 

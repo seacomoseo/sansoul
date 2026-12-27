@@ -38,13 +38,13 @@ export async function discardAttempt (db, orderId, now) {
   return Boolean(result.meta?.changes)
 }
 
-// Stripe answers that it does not know the session, or the shop no longer has a key: it
-// changed account. Stripe retries its webhooks for three days, so a session that ended a
-// week ago without any trace of a payment was not paid. No answer is not enough.
-const ACCOUNT_GONE = new Set(['payment_configuration_missing', 'payment_configuration_invalid', 'payment_provider_invalid'])
+// A valid key and Stripe does not know the session: the shop changed account. Stripe
+// retries its webhooks for three days, so a session that ended a week ago without any
+// trace of a payment was not paid. A missing, revoked or limited key says nothing about
+// the payment: the shop has to fix it first.
 const FORGOTTEN_AFTER_SECONDS = 7 * 86400
 function isForgotten (order, error, now) {
-  return (ACCOUNT_GONE.has(error.code) || [401, 403, 404].includes(error.providerStatus)) &&
+  return error.providerStatus === 404 &&
     order.payment_status === 'expired' && !order.payment_intent_id && order.expires_at < now - FORGOTTEN_AFTER_SECONDS
 }
 
