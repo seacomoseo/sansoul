@@ -67,7 +67,24 @@ export const QUOTE_POSTAL_COUNTRIES = Object.freeze(['ES', 'FR', 'PT'])
 // Used to evaluate stored delivery addresses atomically.
 export function postalCodeSql (country, column) {
   const globs = Object.hasOwn(POSTAL_CODE_GLOBS, country) ? POSTAL_CODE_GLOBS[country] : null
-  return globs ? `(${globs.map(glob => `${column} GLOB '${glob}'`).join(' OR ')})` : '0'
+  return globs ? `(${globs.map(glob => globSql(glob, column)).join(' OR ')})` : '0'
+}
+
+// D1 refuses patterns over 50 bytes («pattern too complex») and an Irish code takes 97:
+// each piece is compared with its own characters. The last piece has no length, so a
+// longer code does not match.
+const GLOB_MAX = 50
+function globSql (glob, column) {
+  if (glob.length <= GLOB_MAX) return `${column} GLOB '${glob}'`
+  const pieces = []
+  glob.match(/\[[^\]]*\]|./g).forEach((token, index) => {
+    const last = pieces.at(-1)
+    if (last && last.glob.length + token.length <= GLOB_MAX) {
+      last.glob += token
+      last.size++
+    } else pieces.push({ start: index + 1, size: 1, glob: token })
+  })
+  return `(${pieces.map(({ start, size, glob }, index) => `substr(${column}, ${start}${index < pieces.length - 1 ? `, ${size}` : ''}) GLOB '${glob}'`).join(' AND ')})`
 }
 
 function object (value) {

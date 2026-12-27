@@ -42,6 +42,11 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.52.3 — 2026-12-28 — Los pedidos de Irlanda se registran al pagarse
+
+- **Corrección:** D1 rechaza los patrones de más de 50 caracteres y el del código postal irlandés tenía 97. Al pagar un pedido con envío a Irlanda, el aviso de Stripe fallaba y el pedido seguía pendiente aunque estuviera cobrado. Ahora el patrón se compara por trozos.
+- Los demás países no estaban afectados. Sin migración D1 ni cambios en los archivos del proyecto.
+
 ## 14.52.1 — 2026-12-27 — Una proforma se cobra una sola vez
 
 - **Corrección:** dos clics de pago a la vez en una proforma creaban dos pedidos con dos pagos abiertos. Ahora comparten el mismo pedido y la misma sesión de Stripe. Tras una tarjeta rechazada, el pago anterior se cierra antes de abrir otro.
