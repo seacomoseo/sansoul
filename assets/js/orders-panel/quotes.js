@@ -107,6 +107,9 @@ const TEXT = {
       quote_exists: 'Esa solicitud ya tiene proforma.',
       quote_locked: 'Esta proforma ya no se puede cambiar.',
       quote_changed: 'La proforma ha cambiado en otra pestaña. Actualiza y vuelve a intentarlo.',
+      quote_payment_received: 'El cliente ya ha pagado esta proforma con tarjeta. Actualiza la lista: no la cambies, no la reenvíes ni la marques como transferencia.',
+      quote_payment_processing: 'El cliente ya ha pagado y su banco lo está procesando. Espera a que se confirme antes de tocar esta proforma.',
+      quote_payment_unknown: 'No hemos podido comprobar en Stripe si el cliente tiene un pago abierto. No se ha cambiado nada: vuelve a intentarlo en unos minutos.',
       quote_total_too_large: 'El importe es demasiado alto.',
       quotes_disabled: 'Esta tienda no tiene activadas las proformas.',
       invoice_not_configured: 'Falta configurar la facturación (invoice) en la tienda.'
@@ -215,6 +218,9 @@ const TEXT = {
       quote_exists: 'That request already has a pro forma.',
       quote_locked: 'This pro forma can no longer be changed.',
       quote_changed: 'The pro forma changed in another tab. Refresh and try again.',
+      quote_payment_received: 'The customer has already paid this pro forma by card. Refresh the list: do not change it, resend it or mark it as a transfer.',
+      quote_payment_processing: 'The customer has already paid and the bank is processing it. Wait for the confirmation before touching this pro forma.',
+      quote_payment_unknown: 'We could not check with Stripe whether the customer has an open payment. Nothing has changed: try again in a few minutes.',
       quote_total_too_large: 'The amount is too high.',
       quotes_disabled: 'This shop does not have pro formas enabled.',
       invoice_not_configured: 'The shop invoice settings (invoice) are missing.'
@@ -832,7 +838,7 @@ export function createQuotesTab ({ h, api, lang, money, date, saveBlob, githubTo
 
     const actions = []
     if (!locked) {
-      actions.push(h('button', { class: 'button', type: 'button', onclick: () => run(async () => { const wasSent = quote?.status === 'sent'; await save(); tab.message = wasSent ? T.editedAfterSend : T.saved }) }, T.save))
+      actions.push(h('button', { class: 'button', type: 'button', onclick: () => run(async () => { const wasSent = quote?.status === 'sent'; const saved = await save(); tab.message = wasSent && saved.status === 'draft' ? T.editedAfterSend : T.saved }) }, T.save))
       actions.push(h('button', { class: 'button primary', type: 'button', onclick: () => { const email = inputs.email.value.trim(); if (ready('send') && confirm(T.sendConfirm(email))) run(async () => { const saved = await save(); const result = await api(`quotes/${saved.id}/send`, { method: 'POST' }); tab.editing.quote = result.quote; tab.editing.draft = draftFromQuote(result.quote); await load(); tab.message = T.sentOk(email) }) } }, quote?.status === 'sent' ? T.resend : T.send))
     }
     if (quote) actions.push(h('button', { class: 'button', type: 'button', onclick: () => (locked || ready('pdf')) && run(async () => { const saved = locked ? quote : await save(); saveBlob(await (await api(`quotes/${saved.id}/proforma.pdf`, { raw: true })).blob(), `${saved.reference}.pdf`) }) }, T.pdf))

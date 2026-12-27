@@ -1,5 +1,6 @@
 import { CommerceError } from './http.js'
 import { sha256Hex } from './catalog.js'
+import { deliveryDetails } from './delivery.js'
 import { isSyntheticTestFixture } from './approval.js'
 import { STRIPE_SESSION_MAX_TTL_SECONDS } from './expiry.js'
 import { parseCheckoutSession, requireStripeEnvironment, SESSION_ID, stripeRequest } from '../payments/stripe.js'
@@ -120,7 +121,19 @@ export function createPaymentProvider (env) {
       const payload = await stripeRequest(env, `/checkout/sessions/${encodeURIComponent(sessionId)}`)
       const session = parseCheckoutSession(payload)
       if (session.id !== sessionId) throw new CommerceError('payment_provider_invalid_response', 502)
+      return { ...session, deliveryDetails: deliveryDetails(payload) }
+    },
+    // Stripe refuses when the session is no longer open (paid, completed or expired).
+    async expireCheckoutSession (sessionId) {
+      if (!SESSION_ID.test(sessionId || '')) throw new CommerceError('invalid_session_id')
+      const session = parseCheckoutSession(await stripeRequest(env, `/checkout/sessions/${encodeURIComponent(sessionId)}/expire`, { method: 'POST' }))
+      if (session.id !== sessionId || session.sessionStatus !== 'expired') throw new CommerceError('payment_provider_invalid_response', 502)
       return session
+    },
+    async retrievePaymentIntentStatus (paymentIntentId) {
+      const payload = await stripeRequest(env, `/payment_intents/${encodeURIComponent(paymentIntentId)}`)
+      if (payload?.id !== paymentIntentId || typeof payload.status !== 'string') throw new CommerceError('payment_provider_invalid_response', 502)
+      return payload.status
     },
     // Needs `Charges and Refunds: Write` (dashboard name) on a restricted key. The order changes only when the
     // signed charge.refunded webhook arrives.
@@ -232,6 +245,15 @@ function createFakeProvider (env) {
         currency: null,
         livemode: false
       }
+    },
+    async expireCheckoutSession (sessionId) {
+      const session = Array.from(fakeSessions.values()).find(candidate => candidate.id === sessionId)
+      if (session?.sessionStatus !== 'open') throw new CommerceError('payment_provider_rejected', 502)
+      Object.assign(session, { sessionStatus: 'expired', url: null })
+      return session
+    },
+    async retrievePaymentIntentStatus () {
+      return 'processing'
     }
   }
 }

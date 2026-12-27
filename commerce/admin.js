@@ -439,7 +439,7 @@ async function reconcile (db, env, catalog, now, operation) {
       const session = await getProvider().retrieveCheckoutSession(order.session_id)
       if (session.id !== order.session_id || session.amountTotal !== order.amount_total_minor || session.currency !== order.currency || session.livemode !== (env.COMMERCE_ENV === 'live') || session.clientReferenceId !== order.id || session.commerceOrderId !== order.id || (order.payment_intent_id && session.paymentIntentId !== order.payment_intent_id)) throw new CommerceError('payment_reconciliation_mismatch', 503)
       let target
-      if (session.paymentStatus === 'paid') target = { state: 'paid', sessionId: session.id, paymentIntentId: session.paymentIntentId }
+      if (session.paymentStatus === 'paid') target = { state: 'paid', sessionId: session.id, paymentIntentId: session.paymentIntentId, deliveryDetails: session.deliveryDetails }
       else if (session.sessionStatus === 'expired') target = { state: 'expired', sessionId: session.id, paymentIntentId: session.paymentIntentId }
       else if (session.sessionStatus === 'complete') target = { state: 'pending', sessionId: session.id, paymentIntentId: session.paymentIntentId }
       if (target) {
@@ -463,7 +463,7 @@ async function reconcile (db, env, catalog, now, operation) {
   let unmatchedRecovered = 0
   for (const event of unmatchedPage.rows) {
     try {
-      if (await replayUnmatchedWebhook(db, event, now)) unmatchedRecovered++
+      if (await replayUnmatchedWebhook(db, env, event, now)) unmatchedRecovered++
       else deferred++
     } catch {
       failed++

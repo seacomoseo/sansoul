@@ -42,6 +42,15 @@ Si una transformación puede automatizarse con seguridad, colócala en `scripts/
 Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegramente desde `templates/root/`. Las particularidades pertenecen exclusivamente a `dna/`.
 
 
+## 14.52.1 — 2026-12-27 — Una proforma se cobra una sola vez
+
+- **Corrección:** dos clics de pago a la vez en una proforma creaban dos pedidos con dos pagos abiertos. Ahora comparten el mismo pedido y la misma sesión de Stripe. Tras una tarjeta rechazada, el pago anterior se cierra antes de abrir otro.
+- **Corrección:** editar, reenviar, cancelar una proforma o marcarla como transferencia cierran antes el pago abierto y lo confirman en Stripe. Si ya está pagado, se está procesando o Stripe no responde, no se cambia nada y el panel lo avisa.
+- **Corrección:** el enlace de la proforma se guarda antes de enviar el correo. Si el envío falla, el enlace anterior sigue valiendo. Guardar una proforma enviada sin cambiar nada ya no invalida su enlace.
+- **Corrección:** al conciliar un aviso de Stripe que llegó antes que su pedido (o un pedido pagado sin aviso), se recupera también la dirección, y el pedido no se queda en `awaiting_payment`.
+- Los prefijos postales van en un solo parámetro por consulta: D1 admite 100.
+- Migración D1 `0015_quote_link_reservation.sql` (la aplica el CI). Sin acciones en el proyecto.
+
 ## 14.52.0 — 2026-12-24 — Sveltia CMS siempre en su última versión
 
 - `/admin/` carga la última versión de Sveltia CMS, sin fijarla y sin `integrity` (una huella bloquearía el CMS en cada publicación). Sustituye a la 0.245.1 fijada en 14.48.1. Puede fallar algún rato si una versión nueva cambia algo.
