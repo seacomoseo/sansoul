@@ -481,6 +481,19 @@ test('edit: the one that loses to another does not delete the link of a later se
   assert.equal(quote().status, 'sent')
 }))
 
+test('edit: a resend finished within the same second is not undone', () => shop(async ({ sent, link, view, admin, quote, sqlite, db }) => {
+  const { id } = await sent()
+  const before = quote().updated_at
+  db.before = async sql => {
+    if (!/UPDATE quotes SET data_json/.test(sql)) return
+    db.before = null
+    assert.equal((await admin(`quotes/${id}/send`)).status, 200)
+    sqlite.prepare('UPDATE quotes SET updated_at = ?').run(before)
+  }
+  assert.equal((await admin('quotes', { ...INPUT, id, shipping_minor: 2500 })).body.error, 'quote_changed')
+  assert.equal((await view(link())).status, 200)
+}))
+
 test('send: a link opened while it is being promoted works', () => shop(async ({ admin, link, view, net, db }) => {
   const { body } = await admin('quotes', INPUT)
   net.mailAnswerLost = true
@@ -618,6 +631,25 @@ test('a payment_intent webhook that arrives before its order also recovers the a
   assert.equal((await admin('reconcile?operation=unmatched_webhooks')).body.unmatched_recovered, 1)
   assert.equal(orders()[0].fulfillment_status, 'ready')
   assert.equal(sqlite.prepare('SELECT postal_code FROM order_delivery_details').get().postal_code, '30140')
+}))
+
+test('a webhook that arrives before its order is not lost when Stripe no longer knows the session', () => shop(async ({ sent, link, pay, net, env, admin, orders, sqlite }) => {
+  await sent()
+  await pay(link())
+  const session = net.open()[0]
+  net.pay(session)
+  const [order] = orders()
+  sqlite.exec('PRAGMA foreign_keys = OFF; DELETE FROM orders; PRAGMA foreign_keys = ON')
+  assert.equal((await deliver(env, 'checkout.session.completed', { object: 'checkout.session', ...session }, 'evt_early3')).status, 503)
+  const columns = Object.keys(order)
+  sqlite.prepare(`INSERT INTO orders (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`).run(...Object.values(order))
+  net.refuses = 401
+  assert.equal((await admin('reconcile?operation=unmatched_webhooks')).status, 503)
+  assert.equal(orders()[0].payment_status, 'pending')
+  net.refuses = 404
+  assert.equal((await admin('reconcile?operation=unmatched_webhooks')).body.unmatched_recovered, 1)
+  assert.equal(orders()[0].payment_status, 'paid')
+  assert.equal(orders()[0].fulfillment_status, 'awaiting_payment')
 }))
 
 test('reconciling a paid order also brings its address', () => shop(async ({ sent, link, pay, net, admin, orders, sqlite }) => {

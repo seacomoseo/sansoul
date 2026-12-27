@@ -685,8 +685,8 @@ async function saveQuote (request, db, env, catalog, now) {
     // again, and a payment already open at Stripe for the old amount is closed first.
     await closeAttempt(db, env, row.order_id, now)
     // Same condition in both writes: an edit that loses to another one deletes no links.
-    const unchanged = "status IN ('draft', 'sent') AND updated_at = ? AND data_json = ? AND order_id IS ?"
-    const guard = [row.updated_at, row.data_json, row.order_id]
+    const unchanged = "status IN ('draft', 'sent') AND version = ? AND updated_at = ? AND data_json = ? AND order_id IS ?"
+    const guard = [row.version, row.updated_at, row.data_json, row.order_id]
     const [, result] = await db.batch([
       db.prepare(`DELETE FROM quote_links WHERE quote_id = ? AND EXISTS (SELECT 1 FROM quotes WHERE id = ? AND ${unchanged})`).bind(row.id, row.id, ...guard),
       db.prepare(`

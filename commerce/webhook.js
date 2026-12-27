@@ -161,9 +161,17 @@ async function applyEvent (db, event, bodyHash, order, target, now) {
 
 // The stored event has no personal data: the address and contact are read again from
 // Stripe. If Stripe does not answer this throws and the event stays for another pass;
-// applying it without them would mark it as processed and lose them.
+// applying it without them would mark it as processed and lose them. Only when Stripe
+// does not know the session (404) will no pass bring them: the charge is recorded and the
+// order waits for its address.
 async function sessionDelivery (env, sessionId, order) {
-  const session = await createPaymentProvider(env).retrieveCheckoutSession(sessionId)
+  let session
+  try {
+    session = await createPaymentProvider(env).retrieveCheckoutSession(sessionId)
+  } catch (error) {
+    if (error?.providerStatus === 404) return null
+    throw error
+  }
   if (session.clientReferenceId && session.clientReferenceId !== order.id) throw new CommerceError('payment_event_mismatch', 503)
   return session.deliveryDetails || null
 }
