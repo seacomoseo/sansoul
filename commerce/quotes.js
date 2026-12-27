@@ -21,7 +21,7 @@ import { QUOTE_POSTAL_COUNTRIES, normalizePostalCode } from './totals.js'
 import { countryName, displayDate, formatMoney, groupTaxes, labelsFor, localDate, regionName, renderDocumentPdf } from './invoice.js'
 import { createGmailProvider } from '../forms/providers/gmail.js'
 import { validAddress } from '../forms/mime.js'
-import { closeAttempt } from './quote-attempts.js'
+import { closeAttempt, discardAttempt } from './quote-attempts.js'
 
 const QUOTE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
 const PRODUCT_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i
@@ -684,10 +684,13 @@ async function saveQuote (request, db, env, catalog, now) {
     // An edited proforma goes back to draft: its link stops paying until it is sent
     // again, and a payment already open at Stripe for the old amount is closed first.
     await closeAttempt(db, env, row.order_id, now)
-    const result = await db.prepare(`
-      UPDATE quotes SET data_json = ?, total_minor = ?, status = 'draft', token_hash = NULL, next_token_hash = NULL, next_sent_at = NULL, order_id = NULL, updated_at = ?
-      WHERE id = ? AND status IN ('draft', 'sent') AND updated_at = ? AND data_json = ? AND order_id IS ?
-    `).bind(json, data.totalMinor, now, row.id, row.updated_at, row.data_json, row.order_id).run()
+    const [result] = await db.batch([
+      db.prepare(`
+        UPDATE quotes SET data_json = ?, total_minor = ?, status = 'draft', token_hash = NULL, order_id = NULL, updated_at = ?
+        WHERE id = ? AND status IN ('draft', 'sent') AND updated_at = ? AND data_json = ? AND order_id IS ?
+      `).bind(json, data.totalMinor, now, row.id, row.updated_at, row.data_json, row.order_id),
+      db.prepare("DELETE FROM quote_links WHERE quote_id = ? AND EXISTS (SELECT 1 FROM quotes WHERE id = ? AND status = 'draft' AND data_json = ?)").bind(row.id, row.id, json)
+    ])
     if (!result.meta?.changes) throw new CommerceError('quote_changed', 409)
     return jsonResponse({ quote: publicQuote(await loadQuote(db, row.id)) })
   }
@@ -730,13 +733,20 @@ function merchantAddress (env) {
   return first && validAddress(first) ? first : null
 }
 
-// The stored next link replaces the current one: a new version of the proforma.
+// A stored link replaces the current one and the older ones: a new version of the proforma.
 async function promoteLink (db, row, tokenHash, now) {
-  await db.prepare(`
-    UPDATE quotes SET version = version + 1, status = 'sent', token_hash = next_token_hash, sent_at = next_sent_at,
-      valid_until = next_sent_at + ?, next_token_hash = NULL, next_sent_at = NULL, updated_at = ?
-    WHERE id = ? AND next_token_hash = ? AND data_json = ? AND status IN ('draft', 'sent')
-  `).bind(JSON.parse(row.data_json).validityDays * DAY, now, row.id, tokenHash, row.data_json).run()
+  await db.batch([
+    db.prepare(`
+      UPDATE quotes SET version = version + 1, status = 'sent', token_hash = link.token_hash, sent_at = link.sent_at,
+        valid_until = link.sent_at + ?, updated_at = ?
+      FROM quote_links AS link
+      WHERE quotes.id = ? AND link.quote_id = quotes.id AND link.token_hash = ? AND quotes.status IN ('draft', 'sent')
+    `).bind(JSON.parse(row.data_json).validityDays * DAY, now, row.id, tokenHash),
+    db.prepare(`
+      DELETE FROM quote_links WHERE quote_id = ? AND id <= (SELECT id FROM quote_links WHERE token_hash = ?)
+        AND EXISTS (SELECT 1 FROM quotes WHERE id = ? AND token_hash = ?)
+    `).bind(row.id, tokenHash, row.id, tokenHash)
+  ])
 }
 
 // Each send has a new link, stored before the mail leaves: whatever happens after Gmail
@@ -757,8 +767,8 @@ async function sendQuote (db, env, catalog, row, now, fetch) {
   const replyTo = merchantAddress(env)
   await closeAttempt(db, env, row.order_id, now)
   const reserved = await db.prepare(`
-    UPDATE quotes SET next_token_hash = ?, next_sent_at = ?
-    WHERE id = ? AND version = ? AND data_json = ? AND status IN ('draft', 'sent')
+    INSERT INTO quote_links (quote_id, token_hash, sent_at)
+    SELECT id, ?, ? FROM quotes WHERE id = ? AND version = ? AND data_json = ? AND status IN ('draft', 'sent')
   `).bind(tokenHash, now, row.id, row.version, row.data_json).run()
   if (!reserved.meta?.changes) throw new CommerceError('quote_changed', 409)
   await gmail.send({
@@ -835,10 +845,13 @@ async function markTransfer (db, env, catalog, row, now) {
 async function cancelQuote (db, env, row, now) {
   if (!['draft', 'sent'].includes(row.status)) throw new CommerceError('quote_locked', 409)
   await closeAttempt(db, env, row.order_id, now)
-  const result = await db.prepare(`
-    UPDATE quotes SET status = 'cancelled', token_hash = NULL, next_token_hash = NULL, next_sent_at = NULL, updated_at = ?
-    WHERE id = ? AND status IN ('draft', 'sent') AND order_id IS ?
-  `).bind(now, row.id, row.order_id).run()
+  const [result] = await db.batch([
+    db.prepare(`
+      UPDATE quotes SET status = 'cancelled', token_hash = NULL, updated_at = ?
+      WHERE id = ? AND status IN ('draft', 'sent') AND order_id IS ?
+    `).bind(now, row.id, row.order_id),
+    db.prepare("DELETE FROM quote_links WHERE quote_id = ? AND EXISTS (SELECT 1 FROM quotes WHERE id = ? AND status = 'cancelled')").bind(row.id, row.id)
+  ])
   if (!result.meta?.changes) throw new CommerceError('quote_changed', 409)
   return jsonResponse({ quote: publicQuote(await loadQuote(db, row.id)) })
 }
@@ -888,14 +901,14 @@ function messagePage (catalog, language, text, status = 200, title = null) {
 
 async function quoteByToken (db, token, now) {
   const tokenHash = await sha256Hex(token)
-  const find = async column => db.prepare(`SELECT ${QUOTE_COLUMNS}, o.payment_status AS order_payment_status FROM quotes q LEFT JOIN orders o ON o.id = q.order_id WHERE q.${column} = ?`).bind(tokenHash).first()
-  const row = await find('token_hash')
+  const find = where => db.prepare(`SELECT ${QUOTE_COLUMNS}, o.payment_status AS order_payment_status FROM quotes q LEFT JOIN orders o ON o.id = q.order_id WHERE ${where}`).bind(tokenHash).first()
+  const row = await find('q.token_hash = ?')
   if (row) return row
-  // Whoever has the next link got it from the mail: that send did arrive.
-  const next = await find('next_token_hash')
-  if (!next || next.status === 'paid') return next
-  await promoteLink(db, next, tokenHash, now)
-  return await find('token_hash')
+  // Whoever has a stored link got it from the mail: that send did arrive.
+  const stored = await find('q.id = (SELECT quote_id FROM quote_links WHERE token_hash = ?)')
+  if (!stored || stored.status === 'paid') return stored
+  await promoteLink(db, stored, tokenHash, now)
+  return await find('q.token_hash = ?')
 }
 
 // null when the proforma can be paid now, else the page that explains why not.
@@ -935,7 +948,7 @@ const PAY_WAIT_MS = 700
 
 // The current attempt, while it can be reused: pending, by card and for this version.
 // Without a session yet, it is retried with the same Stripe idempotency key.
-async function reusableAttempt (db, row, now) {
+async function reusableAttempt (db, env, row, now) {
   if (!row.order_id) return null
   const attempt = await db.prepare(`
     SELECT o.id, o.payment_status, o.session_id, o.snapshot_json, i.idempotency_key, i.status, i.checkout_url, i.expires_at
@@ -945,6 +958,8 @@ async function reusableAttempt (db, row, now) {
   const snapshot = JSON.parse(attempt.snapshot_json)
   if (snapshot.quote?.version !== row.version || snapshot.paymentMethod !== 'card') return null
   const ready = attempt.status === 'ready' && attempt.checkout_url
+  // Opened before the shop went live: nobody can pay it with a real card.
+  if (env.COMMERCE_ENV === 'live' && attempt.session_id?.startsWith('cs_test_')) return null
   if (attempt.session_id ? !ready || attempt.expires_at <= now + 60 : attempt.expires_at <= now) return null
   return { snapshot, key: attempt.idempotency_key, checkoutUrl: ready ? attempt.checkout_url : null }
 }
@@ -1000,7 +1015,7 @@ async function payQuote (request, env, catalog, token, now) {
     if (!paymentOptions(catalog, env, data).card) return quotePage(catalog, env, row)
     requireCheckoutAuthorization(catalog, env)
 
-    let attempt = await reusableAttempt(db, row, now)
+    let attempt = await reusableAttempt(db, env, row, now)
     if (!attempt) {
       try {
         await closeAttempt(db, env, row.order_id, now)
@@ -1021,7 +1036,12 @@ async function payQuote (request, env, catalog, token, now) {
       session = await createPaymentProvider(env).createCheckoutSession({ catalog, snapshot, providerIdempotencyKey: snapshot.orderId })
     } catch (error) {
       // The other click is still creating this same session: wait for it.
-      if (error?.code !== 'checkout_in_progress') throw error
+      if (error?.code !== 'checkout_in_progress') {
+        // Stripe answered with an error and would repeat it for the same key: the next
+        // click starts over. Without an answer, the same key is tried again.
+        if (error?.providerStatus) await discardAttempt(db, snapshot.orderId, now)
+        throw error
+      }
       await new Promise(resolve => setTimeout(resolve, PAY_WAIT_MS))
       continue
     }

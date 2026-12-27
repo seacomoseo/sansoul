@@ -47,7 +47,8 @@ function eventTarget (event) {
       }
     case 'checkout.session.async_payment_failed':
     case 'payment_intent.payment_failed':
-      return { state: 'failed', sessionId: object.object === 'checkout.session' ? object.id : null, paymentIntentId: object.id?.startsWith('pi_') ? object.id : paymentIntentId, recoveredFrom: recoveredFrom(object) }
+      // A declined card leaves the session open; a failed bank payment ends it.
+      return { state: 'failed', sessionClosed: event.type === 'checkout.session.async_payment_failed', sessionId: object.object === 'checkout.session' ? object.id : null, paymentIntentId: object.id?.startsWith('pi_') ? object.id : paymentIntentId, recoveredFrom: recoveredFrom(object) }
     case 'checkout.session.expired':
       return { state: 'expired', sessionId: object.id, paymentIntentId, recovery: recoveryLink(object), recoveredFrom: recoveredFrom(object) }
     case 'charge.refunded': {
@@ -193,7 +194,7 @@ export async function replayUnmatchedWebhook (db, env, row, now = Math.floor(Dat
   }
   const event = { id: row.event_id, type: row.event_type, created: row.event_created, data: { object } }
   // Stored recovery fields are checked again like a fresh event.
-  const checked = { ...target, recovery: recoveryLink(object), recoveredFrom: recoveredFrom(object) }
+  const checked = { ...target, sessionClosed: event.type === 'checkout.session.async_payment_failed', recovery: recoveryLink(object), recoveredFrom: recoveredFrom(object) }
   const order = await findOrder(db, event, checked)
   if (!order) return false
   validateEventOrder(event, checked, order)

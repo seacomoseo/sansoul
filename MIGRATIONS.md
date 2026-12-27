@@ -49,7 +49,7 @@ Desde `5.1.0`, README y AGENTS de la raíz son genéricos y se generan íntegram
 - **Corrección:** el enlace de la proforma se guarda antes de enviar el correo. Si el envío falla, el enlace anterior sigue valiendo. Guardar una proforma enviada sin cambiar nada ya no invalida su enlace.
 - **Corrección:** al conciliar un aviso de Stripe que llegó antes que su pedido (o un pedido pagado sin aviso), se recupera también la dirección, y el pedido no se queda en `awaiting_payment`.
 - Los prefijos postales van en un solo parámetro por consulta: D1 admite 100.
-- Migración D1 `0015_quote_link_reservation.sql` (la aplica el CI). Sin acciones en el proyecto.
+- Migración D1 `0015_quote_single_payment.sql` (la aplica el CI). Sin acciones en el proyecto.
 
 ## 14.52.0 — 2026-12-24 — Sveltia CMS siempre en su última versión
 

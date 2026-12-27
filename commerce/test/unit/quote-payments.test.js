@@ -107,6 +107,7 @@ function network () {
     calls: [],
     down: false,
     mailFails: false,
+    mailAnswerLost: false,
     beforeCreate: null,
     beforeMail: null,
     open: () => [...sessions.values()].filter(session => session.status === 'open'),
@@ -126,6 +127,7 @@ function network () {
         await net.beforeMail?.()
         if (net.mailFails) return json({ error: { code: 400 } }, 400)
         net.mails.push(Buffer.from(await new Response(init.body).arrayBuffer()).toString('utf8'))
+        if (net.mailAnswerLost) throw new Error('synthetic timeout after delivery')
         return json({ id: `m${net.mails.length}` })
       }
       assert.equal(hostname, 'api.stripe.com')
@@ -429,6 +431,104 @@ test('send: editing or cancelling meanwhile kills the link of the mail on its wa
   assert.equal(result.body.error, 'quote_changed')
   assert.equal(quote().status, 'draft')
   assert.equal((await view(link())).status, 404)
+}))
+
+test('send: a mail that arrived without confirmation keeps its link when the retry fails', () => shop(async ({ admin, link, view, pay, net, quote }) => {
+  const { body } = await admin('quotes', INPUT)
+  net.mailAnswerLost = true
+  assert.notEqual((await admin(`quotes/${body.quote.id}/send`)).status, 200)
+  net.mailAnswerLost = false
+  net.mailFails = true
+  assert.notEqual((await admin(`quotes/${body.quote.id}/send`)).status, 200)
+  assert.equal(net.mails.length, 1)
+  assert.equal((await view(link())).status, 200)
+  assert.equal(quote().status, 'sent')
+  assert.equal((await pay(link())).status, 303)
+}))
+
+test('send: from two tabs at once, the last mail works', () => shop(async ({ admin, link, view, net }) => {
+  const { body } = await admin('quotes', INPUT)
+  net.beforeMail = async () => {
+    net.beforeMail = null
+    assert.equal((await admin(`quotes/${body.quote.id}/send`)).status, 200)
+  }
+  const first = await admin(`quotes/${body.quote.id}/send`)
+  assert.equal(net.mails.length, 2)
+  const working = []
+  for (const index of [0, 1]) working.push((await view(link(index))).status)
+  assert.ok(working.includes(200))
+  // The panel is told when the mail it sent has been replaced.
+  assert.equal(first.status, working[1] === 200 ? 200 : 409)
+}))
+
+async function deliver (env, type, object, id) {
+  const body = JSON.stringify({ id, type, created: Math.floor(Date.now() / 1000), livemode: false, data: { object } })
+  return handleWebhook(new Request(`${ORIGIN}/api/commerce/webhook`, { method: 'POST', headers: { 'content-type': 'application/json', 'stripe-signature': await makeStripeSignature(body, WEBHOOK_SECRET) }, body }), env)
+}
+
+test('a bank payment that failed does not lock the proforma, even if the key cannot read payment intents', () => shop(async ({ sent, link, pay, net, env, admin, quote }) => {
+  const { id } = await sent()
+  await pay(link())
+  const session = net.open()[0]
+  net.pay(session, { paymentStatus: 'unpaid' })
+  assert.equal((await admin(`quotes/${id}/cancel`)).body.error, 'quote_payment_processing')
+  assert.equal((await deliver(env, 'checkout.session.async_payment_failed', { object: 'checkout.session', ...session }, 'evt_bank1')).status, 200)
+  assert.equal((await pay(link())).status, 303)
+  assert.equal(net.open().length, 1)
+  assert.equal((await admin(`quotes/${id}/cancel`)).status, 200)
+  assert.equal(quote().status, 'cancelled')
+}))
+
+test('a payment Stripe reported as expired is not asked again; an old one survives a change of Stripe account', () => shop(async ({ sent, link, pay, net, env, admin, sqlite }) => {
+  const { id } = await sent()
+  await pay(link())
+  const session = net.open()[0]
+  Object.assign(session, { status: 'expired', url: null })
+  assert.equal((await deliver(env, 'checkout.session.expired', { object: 'checkout.session', ...session }, 'evt_expired1')).status, 200)
+  net.down = true
+  assert.equal((await admin('quotes', { ...INPUT, id, shipping_minor: 2500 })).status, 200)
+  net.down = false
+
+  // Another account: Stripe does not know the session and its webhook never came.
+  assert.equal((await admin(`quotes/${id}/send`)).status, 200)
+  await pay(link())
+  net.sessions.delete(net.open()[0].id)
+  assert.equal((await admin(`quotes/${id}/cancel`)).body.error, 'quote_payment_unknown')
+  const old = Math.floor(Date.now() / 1000) - 8 * 86400
+  sqlite.prepare("UPDATE orders SET payment_status = 'expired', expires_at = ? WHERE payment_status = 'pending'").run(old)
+  // A silent Stripe still means «unknown», however old the payment is.
+  net.down = true
+  assert.equal((await admin(`quotes/${id}/cancel`)).body.error, 'quote_payment_unknown')
+  net.down = false
+  assert.equal((await admin(`quotes/${id}/cancel`)).status, 200)
+}))
+
+test('a session Stripe refuses to create does not block the next click', () => shop(async ({ sent, link, pay, net, orders }) => {
+  await sent()
+  net.beforeCreate = async () => json({ error: { type: 'api_error' } }, 500)
+  assert.equal((await pay(link())).status, 503)
+  assert.equal((await pay(link())).status, 303)
+  assert.deepEqual(orders().map(order => order.payment_status).sort(), ['expired', 'pending'])
+  assert.equal(net.open().length, 1)
+}))
+
+test('going live never reuses a test payment', () => shop(async ({ sent, link, pay, net, env, catalog }) => {
+  await sent()
+  await pay(link())
+  Object.assign(env, { COMMERCE_ENV: 'live', STRIPE_SECRET_KEY: 'rk_live_local_only' })
+  const response = await createCommerceWorker(catalog, {}).fetch(new Request(`${link()}/pay`, { method: 'POST', headers: { origin: ORIGIN, 'cf-connecting-ip': '192.0.2.1' } }), env)
+  // The in-memory Stripe only makes test sessions, so the new one is rejected.
+  assert.notEqual(response.status, 303)
+  assert.equal(net.sessions.size, 2)
+}))
+
+test('a refund that arrives before the payment webhook still closes the proforma', () => shop(async ({ sent, link, pay, orders, quote, db }) => {
+  await sent()
+  await pay(link())
+  await applyPaymentState(db, orders()[0], { state: 'refund', refundAmount: 100 })
+  await applyPaymentState(db, orders()[0], { state: 'paid', paymentIntentId: 'pi_late1' })
+  assert.equal(orders()[0].payment_status, 'partially_refunded')
+  assert.equal(quote().status, 'paid')
 }))
 
 function completedEvent (session) {

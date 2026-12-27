@@ -20,17 +20,32 @@ export async function closeAttempt (db, env, orderId, now) {
     const order = await db.prepare('SELECT * FROM orders WHERE id = ?').bind(orderId).first()
     if (!order) return
     if (CHARGED.has(order.payment_status)) throw new CommerceError('quote_payment_received', 409)
+    if (order.session_closed_at) return
     if (order.session_id) return closeSession(db, env, order, now)
     if (order.payment_status === 'expired') return
-    // Without a stored session nobody has received a payment URL: payQuote hands it out
-    // only after storing it and checking that the order has not been closed here.
-    const closed = await db.prepare(`
-      UPDATE orders SET payment_status = 'expired', updated_at = ?
-      WHERE id = ? AND session_id IS NULL AND payment_status IN ('pending', 'failed')
-    `).bind(now, order.id).run()
-    if (closed.meta?.changes) return
+    if (await discardAttempt(db, order.id, now)) return
   }
   throw new CommerceError('quote_payment_unknown', 503)
+}
+
+// Without a stored session nobody has received a payment URL: payQuote hands it out only
+// after storing it and checking that the order has not been closed here.
+export async function discardAttempt (db, orderId, now) {
+  const result = await db.prepare(`
+    UPDATE orders SET payment_status = 'expired', updated_at = ?
+    WHERE id = ? AND session_id IS NULL AND payment_status IN ('pending', 'failed')
+  `).bind(now, orderId).run()
+  return Boolean(result.meta?.changes)
+}
+
+// Stripe answers that it does not know the session, or the shop no longer has a key: it
+// changed account. Stripe retries its webhooks for three days, so a session that ended a
+// week ago without any trace of a payment was not paid. No answer is not enough.
+const ACCOUNT_GONE = new Set(['payment_configuration_missing', 'payment_configuration_invalid', 'payment_provider_invalid'])
+const FORGOTTEN_AFTER_SECONDS = 7 * 86400
+function isForgotten (order, error, now) {
+  return (ACCOUNT_GONE.has(error.code) || [401, 403, 404].includes(error.providerStatus)) &&
+    order.payment_status === 'expired' && !order.payment_intent_id && order.expires_at < now - FORGOTTEN_AFTER_SECONDS
 }
 
 // The local state is not enough: a declined card leaves the session open ('failed'),
@@ -51,7 +66,8 @@ async function closeSession (db, env, order, now) {
         session = await provider.retrieveCheckoutSession(order.session_id)
       }
     }
-  } catch {
+  } catch (error) {
+    if (isForgotten(order, error, now)) return
     throw new CommerceError('quote_payment_unknown', 503)
   }
   if (session.sessionStatus === 'open' || session.clientReferenceId !== order.id || session.amountTotal !== order.amount_total_minor || session.currency !== order.currency || session.livemode !== (env.COMMERCE_ENV === 'live')) throw new CommerceError('quote_payment_unknown', 503)
