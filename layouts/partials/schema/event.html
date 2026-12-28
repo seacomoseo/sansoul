@@ -15,9 +15,11 @@
       "@type"   "Place"
       "name"    $address.name
       "address" $address
-      "hasMap"  $has_map
       "geo"     $geo
     }}
+    {{ with $has_map }}
+      {{ $location = merge $location (dict "hasMap" .) }}
+    {{ end }}
   {{ end }}
 {{ end }}
 
