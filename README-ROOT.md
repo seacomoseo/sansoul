@@ -1526,3 +1526,6 @@ opcional. Se conserva `backend.skip_ci: true`: guardar sin publicar usa
 puede iniciar el push workflow; no asumir que todo botón Publicar crea un commit. Un commit guardado sigue en Git y puede salir en un build posterior:
 esto no es privacidad ni un branch de borrador aislado. Sveltia delete/deleteMedia
 no omite despliegues por seguridad de retención.
+# Dirección estructurada y mapa
+
+En `org.address`, `has_map: false` es opcional: evita que SanSoul derive un `hasMap` de la dirección postal o de `geo`. La dirección y las coordenadas siguen en JSON-LD. Si `url` está presente, se conserva como `hasMap` explícito.

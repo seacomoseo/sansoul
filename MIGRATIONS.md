@@ -1,5 +1,10 @@
 # Migraciones de SanSoul
 
+## 14.53.0 — 2026-12-28 — Control de hasMap derivado
+
+- **Adaptación opcional:** en cada objeto `address`, `has_map: false` impide generar automáticamente `hasMap` a partir de la dirección o las coordenadas. Se conservan `PostalAddress` y `geo`. Una `url` explícita sigue teniendo prioridad y se emite como `hasMap`.
+- **Validación:** compilar el proyecto y comprobar que el JSON-LD conserva dirección y coordenadas, sin `hasMap` derivado.
+
 Este archivo registra únicamente cambios del tema que requieren revisar o modificar un proyecto consumidor. No sustituye al historial de Git ni pretende enumerar correcciones internas.
 
 La versión publicada del tema vive en `package.json` y sigue [Semantic Versioning](https://semver.org/):

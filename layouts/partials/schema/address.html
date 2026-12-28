@@ -21,19 +21,21 @@
         "addressCountry"  .country
       }}
       {{ $address = partial "func/obj-truly" $address }}
-      {{ $has_map = print
-        "https://maps.google.com/maps/search/"
-        (print
-          .name     ", "
-          .street   ", "
-          .pc       " "
-          .locality ", "
-          .region   ", "
-          .country
-          | replaceRE "<nil>" ""
-          | urlquery
-        )
-      }}
+      {{ if ne .has_map false }}
+        {{ $has_map = print
+          "https://maps.google.com/maps/search/"
+          (print
+            .name     ", "
+            .street   ", "
+            .pc       " "
+            .locality ", "
+            .region   ", "
+            .country
+            | replaceRE "<nil>" ""
+            | urlquery
+          )
+        }}
+      {{ end }}
     {{ end }}
     {{ with .url }}
       {{ $has_map = . }}
@@ -51,7 +53,7 @@
         "latitude"  $lat
         "longitude" $lng
       }}
-      {{ if not $has_map }}
+      {{ if and (ne .has_map false) (not $has_map) }}
         {{ $has_map = print "https://maps.google.com/maps/search/" $lat "," $lng }}
       {{ end }}
     {{ end }}
