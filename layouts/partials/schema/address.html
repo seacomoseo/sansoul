@@ -7,6 +7,7 @@
     {{ $items = slice . }}
   {{ end }}
   {{ range $items }}
+    {{ $derive_map := ne .has_map false }}
     {{ $address := dict }}
     {{ $has_map := "" }}
     {{ $geo     := dict }}
@@ -21,7 +22,7 @@
         "addressCountry"  .country
       }}
       {{ $address = partial "func/obj-truly" $address }}
-      {{ if ne .has_map false }}
+      {{ if $derive_map }}
         {{ $has_map = print
           "https://maps.google.com/maps/search/"
           (print
@@ -53,7 +54,7 @@
         "latitude"  $lat
         "longitude" $lng
       }}
-      {{ if and (ne .has_map false) (not $has_map) }}
+      {{ if and $derive_map (not $has_map) }}
         {{ $has_map = print "https://maps.google.com/maps/search/" $lat "," $lng }}
       {{ end }}
     {{ end }}
