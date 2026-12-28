@@ -183,7 +183,9 @@ function column (id) {
   return null
 }
 
-const likeArg = value => `%${value.replace(/[\\%_]/g, match => `\\${match}`)}%`
+// D1 caps LIKE patterns at 50 bytes. instr finds literal substrings, and
+// SQLite's lower preserves LIKE's ASCII-only case folding.
+const substringSql = expr => `instr(lower(${expr}), lower(?))`
 
 function condition ([id, op, value]) {
   const col = column(id)
@@ -200,7 +202,7 @@ function condition ([id, op, value]) {
   }
   if (col.type === 'count') return { sql: `${col.sql} ${op === 'empty' ? '=' : '>'} 0`, params: col.params }
   if (op === 'empty' || op === 'not_empty') return { sql: `${expr} ${op === 'empty' ? '=' : '<>'} ''`, params: col.params }
-  if (op === 'contains' || op === 'not_contains') return { sql: `${expr} ${op === 'contains' ? '' : 'NOT '}LIKE ? ESCAPE '\\'`, params: [...col.params, likeArg(text)] }
+  if (op === 'contains' || op === 'not_contains') return { sql: `${substringSql(expr)} ${op === 'contains' ? '>' : '='} 0`, params: [...col.params, text] }
   return { sql: `${expr} ${op === 'is' ? '=' : '<>'} ? COLLATE NOCASE`, params: [...col.params, text] }
 }
 
@@ -222,7 +224,12 @@ function listQuery (url) {
   const form = (params.get('form') || '').slice(0, 300) || null
   if (form) where.push({ sql: 's.form_key = ?', params: [form] })
   const search = (params.get('q') || '').trim().slice(0, 200)
-  if (search) where.push({ sql: "EXISTS (SELECT 1 FROM json_each(s.fields) f WHERE json_extract(f.value, '$[1]') LIKE ? ESCAPE '\\')", params: [likeArg(search)] })
+  if (search) {
+    where.push({
+      sql: `EXISTS (SELECT 1 FROM json_each(s.fields) f WHERE ${substringSql("json_extract(f.value, '$[1]')")} > 0)`,
+      params: [search]
+    })
+  }
   const filters = parseJson(params.get('filter'), [])
   if (!Array.isArray(filters) || filters.length > 10) throw new FormsError('invalid_filter')
   for (const filter of filters) where.push(condition(Array.isArray(filter) ? filter : []))

@@ -384,6 +384,52 @@ describe('panel tables', () => {
     assert.equal((await call('submissions?sort=1;drop:asc')).status, 400)
   })
 
+  test('search finds literal substrings from 49 through 200 characters in D1', async () => {
+    const contact = { page: '/es/contacto/', form: 'form-contacto' }
+    const prefix = 'Ab'.repeat(24) + 'C'
+    const phrase = `${prefix}%_\\${'á'.repeat(148)}`
+    const match = await send([['Mensaje', `Before ${phrase} after`]], contact)
+    const similar = await send([['Mensaje', phrase.replace('%_\\', 'xyz')]], contact)
+
+    const cases = [
+      [prefix.toLowerCase(), [match, similar]],
+      [phrase.toLowerCase(), [match]],
+      [`${phrase.toLowerCase()}extra`, [match]],
+      [phrase.replaceAll('á', 'Á'), []]
+    ]
+    for (const [q, ids] of cases) {
+      const { status, body } = await call(`submissions?${new URLSearchParams({ q })}`)
+      assert.equal(status, 200)
+      assert.deepEqual(body.items.map(item => item.id).sort(), ids.sort())
+      assert.equal(body.total, ids.length)
+    }
+  })
+
+  test('long text filters match literal text and treat missing values as empty in D1', async () => {
+    const contact = { page: '/es/contacto/', form: 'form-contacto' }
+    const phrase = `${'á'.repeat(25)}%_\\Ab`
+    const text = phrase.padEnd(200, 'z')
+    const match = await send([['Mensaje', text]], contact)
+    const missing = await send([['Nombre', 'No message']], contact)
+    assert.equal((await call(`submissions/${match}/annotation`, { method: 'POST', json: { note: text } })).status, 200)
+
+    const cases = [
+      ['contains', phrase.toLowerCase(), [match]],
+      ['contains', `${text.toLowerCase()}extra`, [match]],
+      ['not_contains', phrase.toLowerCase(), [missing]],
+      ['not_contains', '', []]
+    ]
+    for (const column of ['f:Mensaje', 'note']) {
+      for (const [op, value, ids] of cases) {
+        const filter = JSON.stringify([[column, op, value]])
+        const { status, body } = await call(`submissions?${new URLSearchParams({ filter })}`)
+        assert.equal(status, 200, `${column} ${op}`)
+        assert.deepEqual(body.items.map(item => item.id), ids)
+        assert.equal(body.total, ids.length)
+      }
+    }
+  })
+
   test('groups: counts for every group, rows in group order, offset pages', async () => {
     const ids = await fixture()
     const grouped = await q({ group: 'form' })
