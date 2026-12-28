@@ -282,6 +282,8 @@ page_address_country: País
 page_address_country_hint: Código de país de 2 letras
 page_address_geo: Coordenadas
 page_address_url: Enlace a Mapa
+page_address_has_map: Mapa estructurado automático
+page_address_has_map_hint: Desactivado, conserva la dirección y las coordenadas. Un enlace de mapa explícito sigue teniendo prioridad.
 page_address_legal: Legal
 page_areas: Áreas de Servicio
 page_areas_singular: Área de Servicio

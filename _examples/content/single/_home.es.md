@@ -42,6 +42,7 @@ org:
     country: null # string
     geo: null # '{"type":"Point","coordinates":[-1.1306520,37.9922180]}'
     url: null # string
+    has_map: false # boolean: omit the derived schema.org hasMap
     legal: null # string
   areas: [] # strings
   when: []

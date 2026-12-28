@@ -59,9 +59,7 @@
       {{ end }}
     {{ end }}
     {{ $all_address = $all_address | append $address }}
-    {{ with $has_map }}
-      {{ $all_has_map = $all_has_map | append . }}
-    {{ end }}
+    {{ $all_has_map = $all_has_map | append $has_map }}
     {{ $all_geo     = $all_geo     | append $geo     }}
   {{ end }}
 {{ end }}

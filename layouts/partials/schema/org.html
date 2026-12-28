@@ -41,7 +41,12 @@
   {{/*  Address, hasMap and geo by locations  */}}
   {{ $location := partial "schema/address" . }}
   {{ $address  := $location.address | default dict }}
-  {{ $has_map  := $location.has_map | default "" }}
+  {{ $has_map  := slice }}
+  {{ range $location.has_map }}
+    {{ with . }}
+      {{ $has_map = $has_map | append . }}
+    {{ end }}
+  {{ end }}
   {{ $geo      := $location.geo     | default dict }}
 
   {{/*  Phones  */}}

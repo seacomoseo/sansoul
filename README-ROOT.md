@@ -1528,4 +1528,4 @@ esto no es privacidad ni un branch de borrador aislado. Sveltia delete/deleteMed
 no omite despliegues por seguridad de retención.
 # Dirección estructurada y mapa
 
-En `org.address`, `has_map: false` es opcional: evita que SanSoul derive un `hasMap` de la dirección postal o de `geo`. La dirección y las coordenadas siguen en JSON-LD. Si `url` está presente, se conserva como `hasMap` explícito.
+En cada objeto `address`, `has_map: false` evita que SanSoul derive un `hasMap` de la dirección postal o de `geo`. La dirección y las coordenadas siguen en JSON-LD. Si `url` está presente, se conserva como `hasMap` explícito. El campo también aparece en el CMS como «Mapa estructurado automático» / “Automatic structured map”.
