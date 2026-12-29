@@ -151,6 +151,8 @@ export async function dispatch ({ env, db, kv, providers, now = Date.now, submis
   const ids = await dueJobs(db, now(), { submissionId, limit })
   let processed = 0
   for (const id of ids) {
+    // A sheet can share many files: with an old copy waiting, it goes in the next pass.
+    if (later && id.endsWith(':sheet')) continue
     const token = crypto.randomUUID()
     const job = await claimJob(db, id, token, now())
     if (!job) continue

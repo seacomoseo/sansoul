@@ -220,7 +220,16 @@ export async function exportSheet ({ env, db, providers, now, job, token }) {
     if (error.kind === 'lost') return false
     const code = String(error.code || 'sheet_error').slice(0, 120)
     if (error.kind === 'wait') return markWaiting(db, job.id, token, now(), error.delayMs || FILES_WAIT_MS, code)
-    if (error.kind === 'hold' || error.kind === 'fatal') return markHeld(db, job.id, token, now(), code)
+    if (error.kind === 'hold' || error.kind === 'fatal') {
+      const held = await markHeld(db, job.id, token, now(), code)
+      // A copy that ended while this ran could not wake a job that was not held yet.
+      if (code === 'sheet_files_missing') {
+        await db.prepare(`UPDATE forms_jobs SET state = 'pending', next_attempt_at = ?1 WHERE id = ?2 AND state = 'held' AND last_error = 'sheet_files_missing'
+          AND (SELECT COUNT(*) FROM forms_drive_files d WHERE d.submission_id = forms_jobs.submission_id AND d.verified_at IS NOT NULL)
+            = (SELECT json_array_length(s.files) FROM forms_submissions s WHERE s.id = forms_jobs.submission_id)`).bind(now(), job.id).run()
+      }
+      return held
+    }
     if (!(error instanceof DeliveryError)) console.error('forms_sheet_error', error?.name, String(error?.message).slice(0, 200))
     return markRetry(db, job.id, token, now(), code, job.attempts)
   }
