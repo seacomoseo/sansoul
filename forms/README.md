@@ -49,7 +49,8 @@ pone su URL a mano. Quitar esa URL pasa el proyecto al Worker.
 (destinatarios de `form.mail`/`mail`, asunto, confirmación, campos y reglas de
 archivos, y las reglas `req`, `req_if` y `show_if` de cada campo) y
 `scripts/build-manifest.js` la mueve a `worker/forms.generated.js`, fuera de
-`public/`. Campos desconocidos, honeypot, URLs o palabras de spam, emails
+`public/`. Campos desconocidos, honeypot, URLs o palabras de spam,
+textos que son solo palabras de relleno en latín (`filler.js`), emails
 inválidos y obligatorios visibles vacíos (un POST que se salta el navegador:
 motivo `required_missing`) dejan el envío en `review`: se guarda y no envía
 nada hasta que un administrador lo libera. Archivos: tipo según `accept`, número según
