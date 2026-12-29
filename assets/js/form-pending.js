@@ -7,7 +7,11 @@ const MAX_AGE = 7 * 24 * 60 * 60 * 1000
 
 // 4xx other than timeout / rate limit: the same request will be rejected again
 // (invalid field, unknown form, foreign origin), so its copy is dropped.
-export const isDefinitiveRejection = status => status >= 400 && status < 500 && status !== 408 && status !== 429
+// The project Worker always answers JSON (`strict` copies): any other 4xx comes
+// from something in front of it (a mirror published without the /api/* proxy)
+// and the copy is kept, so the submission is recovered once that is fixed.
+export const isDefinitiveRejection = (status, { strict = false, type = '' } = {}) =>
+  status >= 400 && status < 500 && status !== 408 && status !== 429 && (!strict || /\bjson\b/i.test(type || ''))
 
 // Copies without a valid date count as expired.
 export const isExpiredPending = (submission, now) => !(Date.parse(submission.createdAt) > now - MAX_AGE)
@@ -98,7 +102,7 @@ export async function retryPendingSubmissions () {
         })
       ])
       if (!response.ok) {
-        if (isDefinitiveRejection(response.status)) removePendingSubmission(submission.submissionId)
+        if (isDefinitiveRejection(response.status, { strict: submission.strict, type: response.headers.get('content-type') })) removePendingSubmission(submission.submissionId)
         continue
       }
 

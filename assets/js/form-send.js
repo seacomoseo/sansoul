@@ -283,7 +283,7 @@ export function initFormSend () {
               .then(response => {
                 if (!response.ok) {
                   // A rejection that will not change is not retried on later visits.
-                  if (durable && isDefinitiveRejection(response.status)) removePendingSubmission(submissionId)
+                  if (durable && isDefinitiveRejection(response.status, { strict: workerForm, type: response.headers.get('content-type') })) removePendingSubmission(submissionId)
                   throw new Error('HTTP status ' + response.status)
                 }
                 return durable ? response.json() : response
