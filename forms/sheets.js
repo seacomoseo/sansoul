@@ -14,6 +14,8 @@ export const SHEET_SYSTEM = Object.freeze(['Timestamp', 'URL', 'CC', '_submissio
 // Sheets' cell limit, counted in UTF-16 units (an astral character counts 2).
 export const CELL_MAX = 50000
 const FILES_WAIT_MS = 2 * 60 * 1000
+// A failed copy to Drive takes longer; checking less often leaves the queue free.
+const COPY_WAIT_MS = 60 * 60 * 1000
 const RELOCATE_MAX = 3
 const SHEET_TIMEOUT_MS = 20000
 
@@ -87,6 +89,9 @@ async function fileLinks (db, submission, authority) {
   if (links.size === needed.length) return { links, ids }
   const owner = await db.prepare("SELECT state FROM forms_jobs WHERE id = ? AND state IN ('pending', 'leased')").bind(`${submission.id}:owner`).first()
   if (owner) throw new DeliveryError('sheet_files_pending', 'wait')
+  // Drive failed and the copy is tried again on its own: when it ends, it wakes this job (copies.js).
+  const copy = await db.prepare("SELECT 1 FROM forms_drive_copies WHERE submission_id = ? AND state IN ('pending', 'leased')").bind(submission.id).first()
+  if (copy) throw Object.assign(new DeliveryError('sheet_files_pending', 'wait'), { delayMs: COPY_WAIT_MS })
   throw new DeliveryError('sheet_files_missing', 'hold')
 }
 
@@ -211,7 +216,7 @@ export async function exportSheet ({ env, db, providers, now, job, token }) {
   } catch (error) {
     if (error.kind === 'lost') return false
     const code = String(error.code || 'sheet_error').slice(0, 120)
-    if (error.kind === 'wait') return markWaiting(db, job.id, token, now(), FILES_WAIT_MS, code)
+    if (error.kind === 'wait') return markWaiting(db, job.id, token, now(), error.delayMs || FILES_WAIT_MS, code)
     if (error.kind === 'hold' || error.kind === 'fatal') return markHeld(db, job.id, token, now(), code)
     if (!(error instanceof DeliveryError)) console.error('forms_sheet_error', error?.name, String(error?.message).slice(0, 200))
     return markRetry(db, job.id, token, now(), code, job.attempts)

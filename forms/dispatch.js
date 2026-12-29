@@ -1,9 +1,11 @@
 import { UNCONFIGURED } from './delivery.js'
 import { exportSheet } from './sheets.js'
-import { renderConfirmation, renderOwner } from './render.js'
+import { COPY_OVERDUE_MS, copyOverdue, expireCopies, filesForNotice, findCopy, purgeFiles, retryCopy } from './copies.js'
+import { DeliveryError } from './providers/errors.js'
+import { panelUrl, renderConfirmation, renderOwner } from './render.js'
 import { brevoAcceptsFiles } from '../mail/providers/http.js'
 import {
-  claimJob, driveFiles, dueJobs, loadSubmission, markDeferred, markFailed, markFilesPurged, markHeld,
+  claimJob, driveFiles, dueJobs, loadSubmission, markDeferred, markFailed, markHeld,
   markRetry, markSending, markSent, pruneRate, recoverExpiredLeases, sweepOrphanUploads
 } from './store.js'
 
@@ -13,8 +15,9 @@ const SEND_TIMEOUT_MS = 25000
 const SEND_MIN_MS = 8000
 export const WAIT_UNTIL_MS = 28000
 const DEADLINE_MARGIN_MS = 2000
-// Up to 25 MB stream from KV to Drive; the 90 s lease covers it.
-const DRIVE_TIMEOUT_MS = 60000
+// With a deadline, Drive leaves the notice time for a slow provider: one cut
+// halfway is a doubtful send, which nobody repeats.
+const SEND_RESERVE_MS = 16000
 // KV is eventually consistent across locations: a just-written file may not
 // be visible yet to the dispatcher. Missing files of young submissions retry.
 const FILES_SETTLE_MS = 5 * 60 * 1000
@@ -24,8 +27,9 @@ function sameAuthority (stored, current) {
   return ['provider', 'ref', 'account', 'fingerprint'].every(key => stored[key] === current[key])
 }
 
-// The stored account (and the Drive account, when files go to another Gmail)
-// must still be the same authority: a changed account never takes over history.
+// The stored account must still be the same authority: a changed account never
+// takes over history. The Drive account is looked at apart (copies.js): it can
+// delay the files, never the notice.
 async function checkAuthority (env, mailer, authority) {
   if (authority.provider === 'hold') return null
   let current
@@ -34,14 +38,7 @@ async function checkAuthority (env, mailer, authority) {
   } catch {
     return 'authority_unavailable'
   }
-  if (!sameAuthority(authority, current)) return 'authority_drift'
-  const drive = authority.files?.drive
-  if (drive) {
-    const now = await mailer.authority(env, drive.ref).catch(() => null)
-    if (!now) return 'authority_unavailable'
-    if (!sameAuthority(drive, now)) return 'authority_drift'
-  }
-  return null
+  return sameAuthority(authority, current) ? null : 'authority_drift'
 }
 
 async function loadAttachments (kv, submission) {
@@ -56,13 +53,7 @@ async function loadAttachments (kv, submission) {
   return attachments
 }
 
-export async function purgeFiles (db, kv, submission, now) {
-  if (!submission.files.length || submission.files_purged_at || !kv) return
-  for (const file of submission.files) await kv.delete(file.key)
-  await markFilesPurged(db, submission.id, now())
-}
-
-async function deliver ({ env, db, kv, providers, now, job, token, driveTimeoutMs, deadline }) {
+async function deliver ({ env, db, kv, providers, now, job, token, deadline, later }) {
   const frozen = JSON.parse(job.authority)
   let authority = frozen
   if (authority.provider === 'pending') return markHeld(db, job.id, token, now(), UNCONFIGURED)
@@ -91,23 +82,25 @@ async function deliver ({ env, db, kv, providers, now, job, token, driveTimeoutM
   if (!attachments) return young ? markRetry(db, job.id, token, now(), 'files_missing', job.attempts) : markHeld(db, job.id, token, now(), 'files_missing')
   let sendingMarked = false
   try {
-    // Drive writes target reserved IDs, so this step is safe to repeat.
-    const driveAuthority = authority.files?.drive ? { ...authority.files.drive, files: authority.files } : authority
-    let links = storeInDrive
-      ? await (authority.provider === 'hold' ? providers.providers.hold : providers.gmail).storeFiles({ env, db, kv, authority: driveAuthority, submission, signal: AbortSignal.timeout(driveTimeoutMs || DRIVE_TIMEOUT_MS), now })
+    // Nothing is sent on hold, so nothing is copied either.
+    if (storeInDrive && authority.provider === 'hold') throw new DeliveryError('delivery_disabled', 'hold')
+    // The Drive account was frozen with the job: a mail account promoted above does not change it.
+    const files = storeInDrive
+      ? await filesForNotice({ env, db, kv, providers, now }, { submission, target: { ...(authority.files.drive || frozen), files: authority.files }, timeoutMs: deadline ? Math.max(1000, deadline - now() - DEADLINE_MARGIN_MS - SEND_RESERVE_MS) : undefined, later })
       : null
+    let links = files?.links ?? null
     if (resend && submission.files.length) {
       const stored = await driveFiles(db, submission.id)
       links = new Map(submission.files.flatMap(file => {
         const drive = stored.get(file.index)
         const link = drive?.verified_at && drive.link
-        return link || !submission.files_purged_at ? [[file.index, link || `https://${authority.site}/admin/#/pages/forms`]] : []
+        return link || !submission.files_purged_at ? [[file.index, link || panelUrl(authority.site)]] : []
       }))
     }
     const sendTimeout = deadline ? Math.min(SEND_TIMEOUT_MS, deadline - now() - DEADLINE_MARGIN_MS) : SEND_TIMEOUT_MS
     if (sendTimeout < SEND_MIN_MS) return markDeferred(db, job.id, token, now())
-    const missingFiles = resend && submission.files.length > (links?.size || 0)
-    const body = isOwner ? renderOwner({ submission, authority, links, panel: inPanel, missingFiles }) : renderConfirmation({ submission, authority })
+    const missingFiles = files?.missing || (resend && submission.files.length > (links?.size || 0))
+    const body = isOwner ? renderOwner({ submission, authority, links, panel: inPanel, pending: files?.pending, missingFiles }) : renderConfirmation({ submission, authority })
     const message = {
       ...body,
       fromName: authority.senderName,
@@ -130,7 +123,9 @@ async function deliver ({ env, db, kv, providers, now, job, token, driveTimeoutM
     const sentWith = result.authority || authority
     const via = sentWith === frozen ? null : JSON.stringify({ provider: sentWith.provider, ref: sentWith.ref, account: sentWith.account, failover: sentWith.failover || [] })
     if (!await markSent(db, job.id, token, now(), result.ref, via)) console.error('forms_lease_lost_after_send', job.id)
-    if (isOwner && !resend && !inPanel) await purgeFiles(db, kv, submission, now)
+    // Looked up after noting the send: a copy that ends meanwhile sees it sent (copies.js), and one
+    // that has not ended still needs the bytes.
+    if (isOwner && !resend && !inPanel && !(storeInDrive && await findCopy(db, submission.id))) await purgeFiles(db, kv, submission, now)
     return true
   } catch (error) {
     if (error.kind === 'lost') return false
@@ -146,10 +141,13 @@ async function deliver ({ env, db, kv, providers, now, job, token, driveTimeoutM
 
 // Bounded work per invocation keeps Workers Free CPU predictable; callers
 // (waitUntil after intake, admin drain, optional cron) repeat as needed.
-export async function dispatch ({ env, db, kv, providers, now = Date.now, submissionId, limit = 2, driveTimeoutMs, deadline }) {
+export async function dispatch ({ env, db, kv, providers, now = Date.now, submissionId, limit = 2, deadline }) {
   await recoverExpiredLeases(db, now())
+  if (!submissionId) await expireCopies(db, now())
   const ids = await dueJobs(db, now(), { submissionId, limit })
   let processed = 0
+  // Then the notices leave their own copy for later instead of taking its turn.
+  const later = !submissionId && await copyOverdue(db, now())
   for (const id of ids) {
     const token = crypto.randomUUID()
     const job = await claimJob(db, id, token, now())
@@ -160,10 +158,11 @@ export async function dispatch ({ env, db, kv, providers, now = Date.now, submis
       await exportSheet({ env, db, providers, now, job, token })
       continue
     }
-    await deliver({ env, db, kv, providers, now, job, token, driveTimeoutMs, deadline })
+    await deliver({ env, db, kv, providers, now, job, token, deadline, later })
     // A Drive job can use ~40 of the 50 subrequests of a Free invocation.
-    if (job.channel === 'owner' && usesDrive(JSON.parse(job.authority).files)) return { processed, hasMore: true }
+    if (!later && job.channel === 'owner' && usesDrive(JSON.parse(job.authority).files)) return { processed, hasMore: true }
   }
+  if (!submissionId && await retryCopy({ env, db, kv, providers, now }, { overdueMs: processed ? COPY_OVERDUE_MS : 0 })) return { processed: processed + 1, hasMore: true }
   if (!submissionId && Math.random() < 0.1) {
     await pruneRate(db, now())
     await sweepOrphanUploads(db, kv, now())

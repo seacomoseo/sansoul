@@ -35,9 +35,6 @@ export function promote (authority, failure) {
 
 const holdProvider = {
   name: 'hold',
-  async storeFiles () {
-    throw new DeliveryError('delivery_disabled', 'hold')
-  },
   async send () {
     throw new DeliveryError('delivery_disabled', 'hold')
   }

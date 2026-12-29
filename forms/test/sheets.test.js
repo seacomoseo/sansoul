@@ -69,7 +69,7 @@ const member = [['Apodo', 'Loba'], ['Email Personal', 'loba@example.org'], ['Ser
 before(async () => { bindings = await createBindings() })
 after(async () => { await bindings.dispose() })
 beforeEach(async () => {
-  for (const table of ['forms_sheet_rows', 'forms_drive_files', 'forms_drive_folders', 'forms_uploads', 'forms_jobs', 'forms_submissions', 'forms_rate']) await bindings.db.prepare(`DELETE FROM ${table}`).run()
+  for (const table of ['forms_sheet_rows', 'forms_drive_copies', 'forms_drive_files', 'forms_drive_folders', 'forms_uploads', 'forms_jobs', 'forms_submissions', 'forms_rate']) await bindings.db.prepare(`DELETE FROM ${table}`).run()
   google = createFakeGoogle()
   // Rows 2-3 hold members; rows 4-6 only the formula column and a manual note.
   tab = sheetTab({ title: 'Socios', rowCount: 12, rows: [HEADER, old(2), old(3), ['', '', '', '', '', 'nota', '', '', '', '', '=CONCAT(D4)'], ...[5, 6].map(n => Array.from({ length: WIDTH }, (_, c) => c === WIDTH - 1 ? `=CONCAT(D${n})` : ''))] })
@@ -260,6 +260,22 @@ describe('Google Sheets export', () => {
     const links = tabRow(tab, 4, WIDTH)[8].split(', ')
     assert.equal(links.length, 2)
     assert.ok(links.every(link => /^https:\/\/drive\.google\.com\/file\/d\/gen\d+\/view/.test(link)))
+  })
+
+  test('Drive down: the notice goes out and the row waits for the copy, then links it', async () => {
+    google.state.uploadMode = 'down'
+    const png = new Blob([new Uint8Array([137, 80, 78, 71, 1])], { type: 'image/png' })
+    const { id } = await send([...member, ['Logo', png, 'logo.png']])
+    assert.equal((await jobs(id)).find(row => row.channel === 'owner').state, 'sent')
+    await admin('dispatch')
+    assert.deepEqual([(await sheetJob(id)).state, (await sheetJob(id)).last_error], ['pending', 'sheet_files_pending'])
+    assert.equal(writes(), 0)
+    google.state.uploadMode = 'ok'
+    clock += 31 * 60000
+    await admin('dispatch')
+    await admin('dispatch')
+    assert.equal((await sheetJob(id)).state, 'sent')
+    assert.match(tabRow(tab, 4, WIDTH)[8], /^https:\/\/drive\.google\.com\/file\/d\/gen\d+\/view/)
   })
 
   test('with files: public, the Drive files are shared with anyone and the row gets lh3 addresses', async () => {

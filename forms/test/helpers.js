@@ -111,6 +111,7 @@ export function createFakeGoogle () {
     drive: new Map(),
     driveCalls: [],
     uploadMode: 'ok',
+    revoked: new Set(),
     checksumOverride: null,
     nextId: 0,
     // Google Sheets: spreadsheet ID → { access: Set(accounts), tabs: [{ sheetId, title, rowCount, cells: Map('row:col' → value) }] }
@@ -166,8 +167,8 @@ export function createFakeGoogle () {
       const file = state.drive.get(fileMatch[2])
       if (!file || file.owner !== account) return json({ error: { code: 404 } }, 404)
       if (fileMatch[1]) {
-        if (state.uploadMode === 'network') {
-          state.uploadMode = 'ok'
+        if (state.uploadMode === 'network' || state.uploadMode === 'down') {
+          if (state.uploadMode === 'network') state.uploadMode = 'ok'
           throw new TypeError('fetch failed')
         }
         if (state.uploadMode === 'quota') return json({ error: { code: 403, errors: [{ reason: 'storageQuotaExceeded' }] } }, 403)
@@ -263,7 +264,7 @@ export function createFakeGoogle () {
       state.tokenCalls++
       const body = new URLSearchParams(String(init.body))
       const entry = Object.values(credentials).find(value => value.refresh_token === body.get('refresh_token'))
-      if (!entry) return json({ error: 'invalid_grant' }, 400)
+      if (!entry || state.revoked.has(entry.refresh_token)) return json({ error: 'invalid_grant' }, 400)
       const token = `at-${entry.client_id}-${state.tokenCalls}`
       byToken.set(token, entry.account)
       return json({ access_token: token, expires_in: 3600, scope: scopes() })
