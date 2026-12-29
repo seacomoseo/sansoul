@@ -89,7 +89,8 @@ async function fileLinks (db, submission, authority) {
     links.set(file.index, authority.sheet.public ? publicLink(row.drive_id) : row.link)
     ids.push(row.drive_id)
   }
-  if (links.size === needed.length) return { links, ids }
+  // While a copy goes on, which account ends up with the files to share is not settled yet.
+  if (links.size === needed.length && !(copy && authority.sheet.public)) return { links, ids }
   if (owner) throw new DeliveryError('sheet_files_pending', 'wait')
   // Drive failed and the copy is tried again on its own: when it ends, it wakes this job (copies.js).
   if (copy) throw Object.assign(new DeliveryError('sheet_files_pending', 'wait'), { delayMs: COPY_WAIT_MS })
