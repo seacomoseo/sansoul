@@ -79,6 +79,9 @@ async function fileLinks (db, submission, authority) {
   const links = new Map()
   const ids = []
   if (!needed.length) return { links, ids }
+  // Looked up before the links: a copy that ends meanwhile leaves them there.
+  const owner = await db.prepare("SELECT state FROM forms_jobs WHERE id = ? AND state IN ('pending', 'leased')").bind(`${submission.id}:owner`).first()
+  const copy = await db.prepare("SELECT 1 FROM forms_drive_copies WHERE submission_id = ? AND state IN ('pending', 'leased')").bind(submission.id).first()
   const stored = await driveFiles(db, submission.id)
   for (const file of needed) {
     const row = stored.get(file.index)
@@ -87,10 +90,8 @@ async function fileLinks (db, submission, authority) {
     ids.push(row.drive_id)
   }
   if (links.size === needed.length) return { links, ids }
-  const owner = await db.prepare("SELECT state FROM forms_jobs WHERE id = ? AND state IN ('pending', 'leased')").bind(`${submission.id}:owner`).first()
   if (owner) throw new DeliveryError('sheet_files_pending', 'wait')
   // Drive failed and the copy is tried again on its own: when it ends, it wakes this job (copies.js).
-  const copy = await db.prepare("SELECT 1 FROM forms_drive_copies WHERE submission_id = ? AND state IN ('pending', 'leased')").bind(submission.id).first()
   if (copy) throw Object.assign(new DeliveryError('sheet_files_pending', 'wait'), { delayMs: COPY_WAIT_MS })
   throw new DeliveryError('sheet_files_missing', 'hold')
 }
@@ -131,11 +132,13 @@ async function setStatus (db, { job, token, row, status, now }) {
     .bind(status, now, row.submission_id, job.id, token), job, token)
 }
 
-// The account whose Drive holds the files (frozen in the owner notice) shares them.
+// The account whose Drive holds the files shares them: the one noted down with them or, in older
+// submissions, the one frozen in the owner notice.
 async function shareFiles ({ env, db, providers, submission, ids }) {
   const owner = await db.prepare('SELECT authority FROM forms_jobs WHERE id = ?').bind(`${submission.id}:owner`).first()
   const stored = owner ? JSON.parse(owner.authority) : null
-  const drive = stored?.files?.drive || stored
+  const { holder } = await db.prepare('SELECT holder FROM forms_drive_files WHERE submission_id = ? AND holder IS NOT NULL LIMIT 1').bind(submission.id).first() || {}
+  const drive = holder ? JSON.parse(holder) : stored?.files?.drive || stored
   if (drive?.provider !== 'gmail') throw new DeliveryError('sheet_share_unavailable', 'hold')
   await providers.gmail.shareFiles({ env, authority: drive, fileIds: ids, signal: AbortSignal.timeout(SHEET_TIMEOUT_MS) })
 }

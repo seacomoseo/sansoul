@@ -18,3 +18,7 @@ CREATE TABLE forms_drive_copies (
 );
 
 CREATE INDEX forms_drive_copies_due ON forms_drive_copies (state, next_attempt_at);
+
+-- Account (JSON identity) whose Drive holds the file. NULL in files stored before this migration:
+-- the one frozen in the owner notice.
+ALTER TABLE forms_drive_files ADD COLUMN holder TEXT;

@@ -291,6 +291,29 @@ describe('Google Sheets export', () => {
     assert.equal(tabRow(tab, 4, WIDTH)[8], files.map(file => `https://lh3.googleusercontent.com/d/${file.id}`).join(', '))
   })
 
+  test('files copied to another account, chosen in the panel, are shared by that account', async () => {
+    worker = createFormsWorker(sheetManifest({ id: SHEET_ID, tab: 'Socios', account: 'second', files: 'public' }), {
+      now,
+      fetch: async (url, init) => String(url).startsWith('https://api.github.com/')
+        ? new Response(JSON.stringify({ full_name: 'example/site', permissions: { push: true } }), { headers: { 'content-type': 'application/json', 'x-oauth-scopes': 'repo' } })
+        : await google.fetch(url, init)
+    })
+    env.FORMS_ADMIN_REPO = 'example/site'
+    google.state.uploadMode = 'down'
+    const png = new Blob([new Uint8Array([137, 80, 78, 71, 9])], { type: 'image/png' })
+    const { id } = await send([...member, ['Logo', png, 'a.png']])
+    await bindings.db.prepare("INSERT INTO mail_routes (kind, account, updated_at) VALUES ('drive', 'second', 0)").run()
+    google.state.uploadMode = 'ok'
+    // Also a row that had already given up the links.
+    await bindings.db.prepare("UPDATE forms_jobs SET state = 'held', last_error = 'sheet_files_missing' WHERE channel = 'sheet'").run()
+    assert.equal((await admin(`submissions/${id}/copy/retry`, { headers: { authorization: `GitHub gho_${'a'.repeat(36)}` }, body: JSON.stringify({ account: 'other@example.test' }) })).status, 200)
+    await bindings.db.prepare('DELETE FROM mail_routes').run()
+    await admin('dispatch')
+    assert.equal((await sheetJob(id)).state, 'sent')
+    const [file] = [...google.state.drive.values()].filter(file => !file.folder && file.bytes.length)
+    assert.deepEqual([file.owner, file.permissions?.length], ['other@example.test', 1])
+  })
+
   test('a Drive that refuses public sharing holds the export before writing', async () => {
     worker = createFormsWorker(sheetManifest({ id: SHEET_ID, tab: 'Socios', account: 'second', files: 'public' }), { fetch: google.fetch, now })
     google.state.shareDenied = true
