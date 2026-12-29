@@ -1002,7 +1002,7 @@ function copyCard (id, copy) {
     h('div', { class: 'actions' },
       open ? h('button', { type: 'button', class: 'button primary', disabled: state.busy || state.summary.provider === 'hold', onclick: () => act(`submissions/${id}/copy/retry`, { notice: T.releaseRequested }) }, T.copyRetry) : null,
       open && copy.other ? h('button', { type: 'button', class: 'button', disabled: state.busy || state.summary.provider === 'hold', onclick: () => confirm(T.copyOtherConfirm(copy.other)) && act(`submissions/${id}/copy/retry`, { notice: T.releaseRequested, body: { account: copy.other } }) }, T.copyOther(copy.other)) : null,
-      limited() || copy.state === 'closed' ? null : h('button', { type: 'button', class: 'button', disabled: state.busy, onclick: () => (copy.state === 'lost' || confirm(T.copyCloseConfirm)) && act(`submissions/${id}/copy/close`) }, copy.state === 'lost' ? T.copyDismiss : T.copyClose)))
+      copy.state === 'closed' ? null : h('button', { type: 'button', class: 'button', disabled: state.busy, onclick: () => (copy.state === 'lost' || confirm(T.copyCloseConfirm)) && act(`submissions/${id}/copy/close`) }, copy.state === 'lost' ? T.copyDismiss : T.copyClose)))
 }
 
 function jobCard (job) {
