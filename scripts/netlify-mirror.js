@@ -324,7 +324,11 @@ async function main () {
   try {
     fs.writeFileSync(path.join(staging, 'netlify.toml'), toml)
     fs.mkdirSync(path.join(staging, 'no-functions'))
-    if (redirects) fs.renameSync(redirectsFile, parked)
+    if (redirects) {
+      // Copy and delete, not rename: the temporary folder may be on another disk (EXDEV).
+      fs.copyFileSync(redirectsFile, parked)
+      fs.rmSync(redirectsFile)
+    }
     const args = ['--yes', `netlify-cli@${NETLIFY_CLI_VERSION}`, 'deploy', '--prod', '--no-build',
       '--dir', path.join(projectDir, 'public'), '--functions', path.join(staging, 'no-functions'),
       '--site', site.id, '--message', `SanSoul ${sha || 'local'}`]
