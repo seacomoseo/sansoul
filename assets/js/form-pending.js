@@ -11,7 +11,7 @@ const MAX_AGE = 7 * 24 * 60 * 60 * 1000
 // from something in front of it (a mirror published without the /api/* proxy)
 // and the copy is kept, so the submission is recovered once that is fixed.
 export const isDefinitiveRejection = (status, { strict = false, type = '' } = {}) =>
-  status >= 400 && status < 500 && status !== 408 && status !== 429 && (!strict || /\bjson\b/i.test(type || ''))
+  status >= 400 && status < 500 && status !== 408 && status !== 429 && (!strict || /^application\/json\b/i.test(type || ''))
 
 // Copies without a valid date count as expired.
 export const isExpiredPending = (submission, now) => !(Date.parse(submission.createdAt) > now - MAX_AGE)
