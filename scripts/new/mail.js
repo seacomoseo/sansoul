@@ -10,6 +10,8 @@ Purpose: `mail` step (14.32). Leaves the site mail chain ready (mail/README.md):
      shared fallback). --verify-mails sends Cloudflare's verification email to
      the missing ones: it is an email to the client, so only with approval.
      From 14.46.0 the CI does the same on every build (scripts/mail-verify.js).
+     Cloudflare publishes _dmarc p=reject when the zone has none, so a zone
+     with other mail gets p=none first (prepareDmarc).
   2. Shared fallback: the Worker secret MAIL_SHARED with the agency's Resend
      account and a sending-only API key per project, limited to its domain.
   Needs the zone in the project's own Cloudflare account; without it only the
@@ -17,8 +19,8 @@ Purpose: `mail` step (14.32). Leaves the site mail chain ready (mail/README.md):
 Credentials: CLOUDFLARE_TOKEN_MANAGER or secrets file
   cloudflare-account-token-manager (creates a one-hour account token for Email
   Sending and Email Routing addresses, deleted at the end);
-  CLOUDFLARE_USER_TOKEN or cloudflare-user-token (zone lookup, Worker
-  secrets); RESEND_API_KEY or secrets file resend-seacomoseo.env (full access).
+  CLOUDFLARE_USER_TOKEN or cloudflare-user-token (zone lookup, DNS,
+  Worker secrets); RESEND_API_KEY or secrets file resend-seacomoseo.env (full access).
 */
 import fs from 'node:fs'
 import path from 'node:path'
@@ -58,6 +60,72 @@ async function temporaryToken (ctx, zoneId) {
   return { headers: bearer(result.value), revoke: () => http(`${base}/${result.id}`, { method: 'DELETE', headers: auth }).catch(() => {}) }
 }
 
+export const DMARC_NONE = 'v=DMARC1; p=none;'
+const DMARC_CHECKS = 5
+const plain = record => String(record.content ?? '').replace(/"/g, '').trim()
+
+// What to do with _dmarc before enabling Email Sending: `keep` an existing one
+// (of any type), `create` p=none when the zone has other mail, or leave it to
+// Cloudflare (`none`: its p=reject is right for a domain nobody else sends from).
+export function dmarcPlan (zone, records) {
+  const existing = records.filter(r => r.name.toLowerCase() === `_dmarc.${zone}`)
+  if (existing.length) return { action: 'keep', existing, reasons: [] }
+  const reasons = []
+  // A null MX (".") or an SPF of only «-all» declares that there is no mail.
+  if (records.some(r => r.type === 'MX' && r.name.toLowerCase() === zone && plain(r).replace(/\.$/, ''))) reasons.push('MX')
+  if (records.some(r => r.type === 'TXT' && r.name.toLowerCase() === zone && /^v=spf1(\s|$)/i.test(plain(r)) && !/^v=spf1\s+-all$/i.test(plain(r)))) reasons.push('SPF')
+  // DKIM of subdomains counts: the root policy also applies to them.
+  if (records.some(r => r.name.toLowerCase().includes('._domainkey.') && !r.name.toLowerCase().startsWith('cf-bounce._domainkey.'))) reasons.push('DKIM')
+  return { action: reasons.length ? 'create' : 'none', existing, reasons }
+}
+
+async function dnsRecords (zoneId, headers, query = '') {
+  const all = []
+  for (let page = 1; ; page++) {
+    const batch = (await http(`${CF}/zones/${zoneId}/dns_records?per_page=100&page=${page}${query}`, { headers })).data.result
+    all.push(...batch)
+    if (batch.length < 100) return all
+  }
+}
+
+// Creates p=none when needed and reads it back: without it, nothing is enabled.
+async function prepareDmarc (ctx, zone, zoneId, user) {
+  const plan = dmarcPlan(zone, await dnsRecords(zoneId, user))
+  if (plan.action === 'keep') ctx.done(`_dmarc.${zone} ya existe (${plan.existing.map(r => r.type).join(', ')}): se respeta`)
+  if (plan.action !== 'create') return plan
+  const why = `la zona ya tiene otro correo: ${plan.reasons.join(', ')}`
+  if (!ctx.apply) {
+    ctx.todo(`crear TXT _dmarc.${zone} = ${DMARC_NONE} antes de activar el envío (${why})`)
+    return plan
+  }
+  await http(`${CF}/zones/${zoneId}/dns_records`, { method: 'POST', headers: user, body: { type: 'TXT', name: `_dmarc.${zone}`, content: `"${DMARC_NONE}"`, ttl: 1 } })
+  const saved = await dnsRecords(zoneId, user, `&type=TXT&name=_dmarc.${zone}`)
+  if (!saved.some(r => plain(r) === DMARC_NONE)) throw new Error(`_dmarc.${zone}: el TXT p=none no aparece tras crearlo; no se activa Email Sending`)
+  ctx.done(`TXT _dmarc.${zone} = ${DMARC_NONE} (${why})`)
+  return plan
+}
+
+// Cloudflare does not count a CNAME as an existing _dmarc and adds its TXT
+// p=reject beside it: only that new record is removed.
+async function removeAddedDmarc (ctx, zone, zoneId, user, existing) {
+  if (!existing.length || existing.some(r => r.type === 'TXT')) return
+  for (let check = 0; check < DMARC_CHECKS; check++) {
+    if (check) await new Promise(resolve => setTimeout(resolve, Number(process.env.SANSOUL_DMARC_WAIT_MS ?? 3000)))
+    const added = await dnsRecords(zoneId, user, `&type=TXT&name=_dmarc.${zone}`)
+    if (!added.length) continue
+    for (const record of added) {
+      if (!/^v=DMARC1;\s*p=reject;?$/i.test(plain(record))) {
+        ctx.warn(`_dmarc.${zone}: ha aparecido un TXT junto al ${existing[0].type} (${plain(record)}); revisar a mano`)
+        continue
+      }
+      await http(`${CF}/zones/${zoneId}/dns_records/${record.id}`, { method: 'DELETE', headers: user })
+      ctx.done(`_dmarc.${zone}: quitado el TXT p=reject que añadió Cloudflare; manda el ${existing[0].type} anterior`)
+    }
+    return
+  }
+  ctx.warn(`_dmarc.${zone} es ${existing[0].type}: Cloudflare aún no ha añadido un TXT p=reject; repetir el paso mail en unos minutos para comprobarlo`)
+}
+
 async function cloudflareSending (ctx, user, vars) {
   const zone = ctx.domain.replace(/^www\./, '')
   const zones = (await http(`${CF}/zones?name=${zone}&account.id=${ctx.cfAccount}`, { headers: user })).data.result
@@ -66,11 +134,18 @@ async function cloudflareSending (ctx, user, vars) {
   const token = await temporaryToken(ctx, zoneId)
   try {
     const subdomains = (await http(`${CF}/zones/${zoneId}/email/sending/subdomains`, { headers: token.headers })).data.result
-    if (subdomains.some(item => item.name === zone && item.enabled)) ctx.done(`Cloudflare Email Sending activo en ${zone}`)
-    else if (!ctx.apply) ctx.todo(`activar Cloudflare Email Sending en ${zone} (añade cf-bounce.${zone} MX/TXT y cf-bounce._domainkey; un _dmarc solo si no existe)`)
-    else {
-      await http(`${CF}/zones/${zoneId}/email/sending/subdomains`, { method: 'POST', headers: token.headers, body: { name: zone } })
-      ctx.done(`Cloudflare Email Sending activado en ${zone} (Cloudflare tarda unos minutos en dejarlo listo)`)
+    if (subdomains.some(item => item.name === zone && item.enabled)) {
+      ctx.done(`Cloudflare Email Sending activo en ${zone}`)
+      const dmarc = await dnsRecords(zoneId, user, `&name=_dmarc.${zone}`)
+      if (dmarc.some(r => r.type === 'TXT') && dmarc.some(r => r.type !== 'TXT')) ctx.warn(`_dmarc.${zone} tiene un TXT junto a otro tipo de registro (se contradicen); revisar a mano: ${dmarc.map(r => `${r.type} ${plain(r)}`).join(' | ')}`)
+    } else {
+      const dmarc = await prepareDmarc(ctx, zone, zoneId, user)
+      if (!ctx.apply) ctx.todo(`activar Cloudflare Email Sending en ${zone} (añade cf-bounce.${zone} MX/TXT y cf-bounce._domainkey${dmarc.action === 'none' ? '; y _dmarc p=reject, porque no hay otro correo' : ''})`)
+      else {
+        await http(`${CF}/zones/${zoneId}/email/sending/subdomains`, { method: 'POST', headers: token.headers, body: { name: zone } })
+        ctx.done(`Cloudflare Email Sending activado en ${zone} (Cloudflare tarda unos minutos en dejarlo listo)`)
+        await removeAddedDmarc(ctx, zone, zoneId, user, dmarc.existing)
+      }
     }
     const sender = senderFor(zone)
     if (vars.MAIL_CLOUDFLARE === sender) ctx.done(`hugo.yml MAIL_CLOUDFLARE = ${sender}`)
